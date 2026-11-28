@@ -66,14 +66,6 @@ class ScraperConfig:
     max_pages_per_location: int = 100
     default_pages: int = 10
 
-    # Tarayıcı ayarları - gizli mod
-    # Docker'da CHROME_HEADLESS=false olmalı
-    headless: bool = field(
-        default_factory=lambda: get_bool_env("CHROME_HEADLESS", False)
-    )
-    use_undetected_chromedriver: bool = field(
-        default_factory=lambda: get_bool_env("CHROME_USE_UNDETECTED", False)
-    )
     disable_images: bool = True
 
     # Kullanıcı ajanı

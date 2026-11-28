@@ -28,8 +28,6 @@ ENV LOG_FALLBACK_DIR=/tmp/scraper-logs
 ENV FASTAPI_HOST=0.0.0.0
 ENV FASTAPI_PORT=8000
 ENV DATABASE_PATH=/app/database/real_estate.db
-ENV GO_PROXY_URL=http://invisible-proxy:8080
-ENV USE_GO_PROXY=false
 
 USER appuser
 

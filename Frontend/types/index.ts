@@ -5,8 +5,6 @@ export interface ScrapeRequest {
   listing_type: string;
   subtype?: string;       // Alt tip ID'si
   subtype_path?: string;  // Alt tip URL path'i
-  scraping_method?: HepsiemlakScrapingMethod;
-  proxy_enabled?: boolean;
   cities?: string[];
   districts?: Record<string, string[]>;  // İl -> [İlçeler] mapping
   max_pages?: number;
@@ -22,15 +20,6 @@ export interface ScrapeStartResponse {
 export type Platform = 'emlakjet' | 'hepsiemlak';
 
 export type ListingType = 'satilik' | 'kiralik';
-
-export type HepsiemlakScrapingMethod =
-  | 'selenium'
-  | 'scrapling_stealth_session'
-  | 'scrapling_fetcher_session'
-  | 'scrapling_dynamic_session'
-  | 'scrapling_spider_fetcher_session'
-  | 'scrapling_spider_dynamic_session'
-  | 'scrapling_spider_stealth_session';
 
 export interface Category {
   id: string;

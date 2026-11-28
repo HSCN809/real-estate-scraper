@@ -28,15 +28,13 @@ class TestScraperConfig:
         assert config.page_load_timeout == 30
         assert config.element_wait_timeout == 10
         assert config.max_retries == 3
-        assert not config.headless
         assert config.max_pages_per_location == 100
 
     def test_custom_values(self):
         """Özel yapılandırma değerlerini test et"""
-        config = ScraperConfig(page_load_timeout=30, headless=False, max_retries=5)
+        config = ScraperConfig(page_load_timeout=30, max_retries=5)
 
         assert config.page_load_timeout == 30
-        assert not config.headless
         assert config.max_retries == 5
 
 

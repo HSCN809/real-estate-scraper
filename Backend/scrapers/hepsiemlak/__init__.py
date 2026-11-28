@@ -4,23 +4,11 @@ from importlib import import_module
 from typing import Any
 
 __all__ = [
-    "ArsaParser",
-    "DevremulkParser",
-    "HepsiemlakScraper",
     "HepsiemlakScraplingScraper",
-    "IsyeriParser",
-    "KonutParser",
-    "TuristikParser",
 ]
 
 _EXPORTS = {
-    "ArsaParser": (".parsers", "ArsaParser"),
-    "DevremulkParser": (".parsers", "DevremulkParser"),
-    "HepsiemlakScraper": (".main", "HepsiemlakScraper"),
     "HepsiemlakScraplingScraper": (".scrapling_scraper", "HepsiemlakScraplingScraper"),
-    "IsyeriParser": (".parsers", "IsyeriParser"),
-    "KonutParser": (".parsers", "KonutParser"),
-    "TuristikParser": (".parsers", "TuristikParser"),
 }
 
 

@@ -5,77 +5,6 @@ x-logging: &default-logging
     max-file: "3"
 
 services:
-  # Invisible Go Proxy - Cloudflare Bypass
-  invisible-proxy:
-    build:
-      context: ./Backend/go
-      dockerfile: Dockerfile
-    container_name: invisible-proxy
-    ports:
-      - "127.0.0.1:8080:8080"
-    environment:
-      - PROXY_HOST=0.0.0.0
-      - PROXY_PORT=8080
-      - PROXY_READ_TIMEOUT=30
-      - PROXY_WRITE_TIMEOUT=30
-
-      # Residential/upstream proxy configuration (optional)
-      - USE_MOBILE_PROXY=${USE_MOBILE_PROXY:-true}
-      - MOBILE_PROXY_URL=${MOBILE_PROXY_URL:-}
-      - MOBILE_PROXY_USER=${MOBILE_PROXY_USER:-}
-      - MOBILE_PROXY_PASS=${MOBILE_PROXY_PASS:-}
-
-      # TLS Fingerprint Configuration
-      # HepsiEmlak testlerinde HelloChrome_133 + Chrome 133 UA kombinasyonu
-      # uTLS ALPN h2 ve Client Hints ile Cloudflare challenge'ini asar.
-      - TLS_CLIENT_ID=HelloChrome_133
-      - TLS_ROTATE=false
-      - TLS_ROTATE_LIST=HelloChrome_133
-      - USER_AGENT=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36
-
-      # Connection Pool Configuration
-      - MAX_IDLE_CONNS=100
-      - MAX_IDLE_CONNS_PER_HOST=10
-      - IDLE_CONN_TIMEOUT=90
-
-      # Retry Configuration
-      - MAX_RETRIES=2
-      - RETRY_DELAY=1000
-
-      # Security Configuration
-      - PROXY_API_KEY=${PROXY_API_KEY:-}
-      - ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,http://real-estate-frontend:3000,http://localhost:8000,http://real-estate-api:8000
-
-      # Rate Limiting
-      - RATE_LIMIT=10
-      - RATE_LIMIT_BURST=25
-
-      # Debug mode
-      - DEBUG=false
-
-    volumes:
-      - ./Backend/go/logs:/app/logs
-    networks:
-      - real-estate-network
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    deploy:
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: 256M
-          pids: 128
-    healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8080/"]
-      interval: 30s
-      timeout: 15s
-      retries: 5
-      start_period: 10s
-    logging: *default-logging
-
   # PostgreSQL Database
   real-estate-db:
     image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
@@ -152,13 +81,10 @@ services:
       - LOG_LEVEL=${LOG_LEVEL}
       - HEPSIEMLAK_MAX_PAGES=${HEPSIEMLAK_MAX_PAGES}
       - EMLAKJET_MAX_PAGES=${EMLAKJET_MAX_PAGES}
-      - PROXY_API_KEY=${PROXY_API_KEY:-}
     depends_on:
       real-estate-db:
         condition: service_healthy
       real-estate-redis:
-        condition: service_healthy
-      invisible-proxy:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
@@ -188,7 +114,7 @@ services:
       dockerfile: Backend/Dockerfile.worker
     container_name: real-estate-worker
     init: true  # Zombie process'leri temizler
-    shm_size: '2gb'  # Chrome için shared memory
+    shm_size: '2gb'  # Chromium (Patchright) için shared memory
     security_opt:
       - seccomp:./Backend/seccomp-chrome.json
     volumes:
@@ -197,19 +123,13 @@ services:
     environment:
       - DATABASE_URL=${DATABASE_URL}
       - REDIS_URL=${REDIS_URL}
-      - CHROME_HEADLESS=${CHROME_HEADLESS}
       - LOG_LEVEL=${LOG_LEVEL}
-      - GO_PROXY_URL=http://invisible-proxy:8080
-      - USE_GO_PROXY=${USE_GO_PROXY:-false}
-      - PROXY_API_KEY=${PROXY_API_KEY:-}
       - LOG_FILE=/tmp/scraper-logs/scraper.log
       - LOG_FALLBACK_DIR=/tmp/scraper-logs
     depends_on:
       real-estate-db:
         condition: service_healthy
       real-estate-redis:
-        condition: service_healthy
-      invisible-proxy:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "celery -A celery_app inspect ping --timeout 5 || exit 1"]

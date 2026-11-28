@@ -50,7 +50,7 @@ def test_scrape_start_is_rate_limited_per_user(monkeypatch):
     client, _store = create_test_client(monkeypatch)
     monkeypatch.setattr(endpoints, "scrape_emlakjet_task", DummyTaskCallable())
     monkeypatch.setattr(endpoints, "SCRAPE_RATE_LIMIT", (2, 600))
-    body = {"listing_type": "satilik", "category": "konut", "scraping_method": "selenium"}
+    body = {"listing_type": "satilik", "category": "konut"}
 
     statuses = [client.post("/api/v1/scrape/emlakjet", json=body).status_code for _ in range(3)]
 
@@ -65,7 +65,6 @@ def test_scrape_requires_auth(monkeypatch):
         json={
             "listing_type": "satilik",
             "category": "konut",
-            "scraping_method": "selenium",
         },
     )
 
@@ -82,7 +81,6 @@ def test_scrape_start_returns_queued_status(monkeypatch):
         json={
             "listing_type": "satilik",
             "category": "konut",
-            "scraping_method": "selenium",
         },
     )
 
@@ -105,7 +103,6 @@ def test_scrape_enqueue_failure_marks_task_failed(monkeypatch):
         json={
             "listing_type": "satilik",
             "category": "konut",
-            "scraping_method": "selenium",
         },
     )
 

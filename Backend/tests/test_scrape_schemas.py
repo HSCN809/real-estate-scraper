@@ -11,28 +11,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from api.schemas import ScrapeRequest
 
 
-def test_hepsiemlak_scraping_method_defaults_to_selenium():
-    request = ScrapeRequest()
-    assert request.scraping_method == "selenium"
+def test_legacy_method_fields_are_ignored():
+    request = ScrapeRequest(scraping_method="selenium", proxy_enabled=True)
+    assert not hasattr(request, "scraping_method")
+    assert not hasattr(request, "proxy_enabled")
 
 
-@pytest.mark.parametrize(
-    "scraping_method",
-    [
-        "selenium",
-        "scrapling_stealth_session",
-        "scrapling_fetcher_session",
-        "scrapling_dynamic_session",
-        "scrapling_spider_fetcher_session",
-        "scrapling_spider_dynamic_session",
-        "scrapling_spider_stealth_session",
-    ],
-)
-def test_hepsiemlak_scraping_method_accepts_supported_values(scraping_method: str):
-    request = ScrapeRequest(scraping_method=scraping_method)
-    assert request.scraping_method == scraping_method
-
-
-def test_hepsiemlak_scraping_method_rejects_invalid_values():
+def test_scrape_request_rejects_invalid_field_types():
     with pytest.raises(ValidationError):
-        ScrapeRequest(scraping_method="invalid_method")
+        ScrapeRequest(max_pages="abc")

@@ -6,16 +6,6 @@ import uuid
 import pytest
 import requests
 
-SUPPORTED_SCRAPING_METHODS = (
-    "scrapling_fetcher_session",
-    "scrapling_spider_fetcher_session",
-    "scrapling_dynamic_session",
-    "scrapling_spider_dynamic_session",
-    "scrapling_stealth_session",
-    "scrapling_spider_stealth_session",
-    "selenium",
-)
-
 API = os.getenv("SMOKE_API_URL", "http://127.0.0.1:8000")
 
 TURKEY_CITIES = [
@@ -118,12 +108,6 @@ pytestmark = [
 ]
 
 
-def _timeout_for(method: str) -> int:
-    if method == "selenium" or "stealth" in method or "dynamic" in method:
-        return int(os.getenv("SMOKE_BROWSER_TIMEOUT", "3600"))
-    return int(os.getenv("SMOKE_FETCHER_TIMEOUT", "1200"))
-
-
 def _auth_session() -> requests.Session:
     suffix = uuid.uuid4().hex[:8]
     session = requests.Session()
@@ -162,8 +146,7 @@ def _listing_count(payload: dict) -> int:
 
 
 @pytest.mark.parametrize("platform", PLATFORMS)
-@pytest.mark.parametrize("method", SUPPORTED_SCRAPING_METHODS)
-def test_one_page_all_cities_live(platform: str, method: str):
+def test_one_page_all_cities_live(platform: str):
     assert len(TURKEY_CITIES) == 81
     session = _auth_session()
     started = session.post(
@@ -173,13 +156,11 @@ def test_one_page_all_cities_live(platform: str, method: str):
             "category": "konut",
             "cities": TURKEY_CITIES,
             "max_pages": 1,
-            "scraping_method": method,
-            "proxy_enabled": method != "selenium",
         },
         timeout=30,
     )
     assert started.status_code == 200, started.text
     task_id = started.json()["task_id"]
-    result = _wait_task(session, task_id, _timeout_for(method))
+    result = _wait_task(session, task_id, int(os.getenv("SMOKE_TIMEOUT", "3600")))
     assert result.get("status") == "completed", result
     assert _listing_count(result) > 0, result

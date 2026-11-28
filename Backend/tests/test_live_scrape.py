@@ -39,8 +39,6 @@ def test_hepsiemlak_one_page_task_reaches_terminal_state():
             "category": "konut",
             "cities": ["Bayburt"],
             "max_pages": 1,
-            "scraping_method": "selenium",
-            "proxy_enabled": True,
         },
         timeout=15,
     )

@@ -3,7 +3,6 @@
 import json
 import os
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -103,100 +102,6 @@ def extract_subtype_id(path: str) -> str:
     return path.replace("-", "_")
 
 
-def fetch_all_subcategories_with_selenium() -> dict[str, dict[str, list[dict]]]:
-    """Selenium ile tüm alt kategorileri çek"""
-    from core.driver_manager import DriverManager
-
-    all_subcategories: dict[str, dict[str, list[dict]]] = {}
-    base_url = "https://www.emlakjet.com"
-
-    manager = DriverManager()
-    driver = None
-
-    try:
-        driver = manager.start()
-
-        for listing_type, categories in MAIN_CATEGORIES.items():
-            all_subcategories[listing_type] = {}
-            print(f"\n{'=' * 60}")
-            print(f"[*] {listing_type.upper()} KATEGORILERI")
-            print("=" * 60)
-
-            for category, path in categories.items():
-                url = f"{base_url}{path}"
-                print(f"\n[>] Kategori: {category} -> {url}")
-
-                try:
-                    driver.get(url)
-                    time.sleep(3)  # Sayfa yüklensin
-
-                    rows = driver.execute_script(
-                        """
-                        const slugs = arguments[0];
-                        let parent = null;
-                        for (const slug of slugs) {
-                          parent = document.querySelector('[data-node-id=\"' + slug + '\"]');
-                          if (parent) break;
-                        }
-                        if (!parent) return [];
-                        const ul = parent.nextElementSibling;
-                        if (!ul) return [];
-                        return [...ul.querySelectorAll('[data-node-id] a[href^=\"/\"]')].map((a) => ({
-                          name: (a.innerText || '').trim().split('\\n')[0],
-                          href: a.getAttribute('href') || ''
-                        }));
-                        """,
-                        candidate_node_ids(path),
-                    )
-                    subtypes = []
-                    for row in rows or []:
-                        name = (row.get("name") or "").strip()
-                        href = (row.get("href") or "").strip()
-                        if not name or not href:
-                            continue
-                        subtype_path = href.replace(base_url, "")
-                        subtypes.append(
-                            {
-                                "id": extract_subtype_id(subtype_path),
-                                "name": name,
-                                "path": subtype_path,
-                            }
-                        )
-
-                    all_subcategories[listing_type][category] = subtypes
-
-                    if subtypes:
-                        print(f"   [+] {len(subtypes)} alt kategori bulundu:")
-                        for s in subtypes[:5]:  # Ilk 5'ini goster
-                            print(f"      - {s['name']} ({s['path']})")
-                        if len(subtypes) > 5:
-                            print(f"      ... ve {len(subtypes) - 5} tane daha")
-                    else:
-                        print("   [!] Alt kategori bulunamadi")
-
-                    # İstek hız sınırlama
-                    time.sleep(2)
-
-                except Exception as e:
-                    logger.error(f"Kategori çekme hatası ({category}): {e}")
-                    all_subcategories[listing_type][category] = []
-
-    except Exception as e:
-        logger.error(f"Driver hatası: {e}")
-    finally:
-        if driver:
-            try:
-                driver.quit()
-            except Exception:  # nosec
-                pass
-        try:
-            manager.stop()
-        except Exception:  # nosec
-            pass
-
-    return all_subcategories
-
-
 def fetch_subtypes(listing_type: str, category: str) -> list[dict]:
     """JSON dosyasından alt kategorileri oku"""
     data = load_subcategories_from_json()
@@ -210,57 +115,14 @@ def get_cached_subtypes(listing_type: str, category: str) -> list[dict] | None:
     return None
 
 
-def ensure_subcategories_exist():
-    """JSON dosyasi yoksa Selenium ile cek ve kaydet"""
-    if not SUBCATEGORIES_JSON_PATH.exists():
-        print(
-            "[!] EmlakJet subcategories JSON dosyasi bulunamadi. Selenium ile cekiliyor..."
-        )
-        data = fetch_all_subcategories_with_selenium()
-        save_subcategories_to_json(data)
-        print("[+] Subcategories kaydedildi!")
-    else:
-        print("[OK] EmlakJet subcategories JSON dosyasi mevcut")
-
-
-def refresh_subcategories():
-    """Subcategories'i yeniden cek ve kaydet"""
-    print("[*] EmlakJet subcategories yenileniyor...")
-    data = merge_subcategories(
-        fetch_all_subcategories_with_selenium(),
-        load_subcategories_from_json(),
-    )
-    save_subcategories_to_json(data)
-    print("[+] Subcategories guncellendi!")
-
-    # Ozet yazdir
-    print("\n" + "=" * 60)
-    print("[i] OZET")
-    print("=" * 60)
-    for listing_type, categories in data.items():
-        total = sum(len(subs) for subs in categories.values())
-        print(f"\n{listing_type.upper()}: {total} alt kategori")
-        for cat, subs in categories.items():
-            if subs:
-                print(f"   - {cat}: {len(subs)} alt kategori")
-
-
-# CLI icin
+# CLI icin: mevcut verileri goster
 if __name__ == "__main__":
-    import sys
-
-    if len(sys.argv) > 1 and sys.argv[1] == "--refresh":
-        refresh_subcategories()
-    elif len(sys.argv) > 1 and sys.argv[1] == "--test":
-        # Test: mevcut verileri goster
-        data = load_subcategories_from_json()
-        if data:
-            print("[i] Mevcut subcategories:")
-            for lt, cats in data.items():
-                print(f"\n{lt.upper()}:")
-                for cat, subs in cats.items():
-                    print(f"  {cat}: {len(subs)} alt kategori")
-        else:
-            print("[!] JSON dosyasi bulunamadi veya bos")
+    data = load_subcategories_from_json()
+    if data:
+        print("[i] Mevcut subcategories:")
+        for lt, cats in data.items():
+            print(f"\n{lt.upper()}:")
+            for cat, subs in cats.items():
+                print(f"  {cat}: {len(subs)} alt kategori")
     else:
-        ensure_subcategories_exist()
+        print("[!] JSON dosyasi bulunamadi veya bos")

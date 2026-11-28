@@ -1,19 +1,14 @@
-# Celery Worker Dockerfile - Selenium + Chrome for scraping tasks
+# Celery Worker Dockerfile - Scrapling (Fetcher + Patchright Chromium yedeği)
 # syntax=docker/dockerfile:1.4
 FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
 
 ARG APP_UID=10001
 ARG APP_GID=10001
 
-# Chrome ve sistem bağımlılıkları (Debian Bookworm uyumlu)
+# Playwright/Patchright Chromium için sistem kütüphaneleri (Debian Bookworm uyumlu)
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
-    wget \
-    gnupg \
-    unzip \
-    curl \
-    xvfb \
     procps \
     libxi6 \
     libnss3 \
@@ -46,18 +41,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     fonts-liberation \
     ca-certificates
 
-# Chrome for Testing + ChromeDriver kurulumu (uyumlu sürümler)
-# https://googlechromelabs.github.io/chrome-for-testing/
-ARG CHROME_VERSION=158.0.8127.88
-RUN wget -q "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-linux64.zip" -O /tmp/chrome.zip \
-    && wget -q "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chromedriver-linux64.zip" -O /tmp/chromedriver.zip \
-    && unzip /tmp/chrome.zip -d /opt/ \
-    && unzip /tmp/chromedriver.zip -d /opt/ \
-    && ln -sf /opt/chrome-linux64/chrome /usr/bin/google-chrome \
-    && ln -sf /opt/chromedriver-linux64/chromedriver /usr/bin/chromedriver \
-    && chmod +x /opt/chrome-linux64/chrome /opt/chromedriver-linux64/chromedriver \
-    && rm /tmp/chrome.zip /tmp/chromedriver.zip
-
 # Çalışma dizini
 WORKDIR /app
 
@@ -77,20 +60,16 @@ COPY Backend/ .
 # Dizin izinleri
 RUN groupadd --gid ${APP_GID} appuser \
     && useradd --uid ${APP_UID} --gid ${APP_GID} --create-home --shell /bin/bash appuser \
-    && mkdir -p /app/database /app/logs /app/outputs /home/appuser/.cache /tmp/.X11-unix \
-    && chown root:root /tmp/.X11-unix \
-    && chmod 1777 /tmp/.X11-unix \
+    && mkdir -p /app/database /app/logs /app/outputs /home/appuser/.cache \
     && chown -R appuser:appuser /app /home/appuser /ms-playwright \
     && chmod -R 755 /app
 
 # Ortam degiskenleri
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
-ENV CHROME_HEADLESS=false
-ENV DISPLAY=:99
 ENV HOME=/home/appuser
 ENV XDG_CACHE_HOME=/home/appuser/.cache
 ENV BREAKPAD_DUMP_LOCATION=/tmp/crashpad
 
-# Baslat: Xvfb + Celery worker (lock dosyasi temizlenerek)
-CMD ["sh", "-c", "rm -f /tmp/.X99-lock && mkdir -p /tmp/.X11-unix /tmp/crashpad /tmp/scraper-logs && chown root:root /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix /tmp/crashpad && Xvfb :99 -screen 0 1920x1080x24 & sleep 2 && exec su -s /bin/sh appuser -c 'HOME=/home/appuser XDG_CACHE_HOME=/home/appuser/.cache DISPLAY=:99 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright BREAKPAD_DUMP_LOCATION=/tmp/crashpad celery -A celery_app worker --loglevel=info --concurrency=${CELERY_WORKER_CONCURRENCY:-2} -Q scraping'"]
+# Baslat: Celery worker (root olarak dizinleri hazırlar, appuser olarak çalışır)
+CMD ["sh", "-c", "mkdir -p /tmp/crashpad /tmp/scraper-logs && chmod 1777 /tmp/crashpad /tmp/scraper-logs && exec su -s /bin/sh appuser -c 'HOME=/home/appuser XDG_CACHE_HOME=/home/appuser/.cache PLAYWRIGHT_BROWSERS_PATH=/ms-playwright BREAKPAD_DUMP_LOCATION=/tmp/crashpad celery -A celery_app worker --loglevel=info --concurrency=${CELERY_WORKER_CONCURRENCY:-2} -Q scraping'"]

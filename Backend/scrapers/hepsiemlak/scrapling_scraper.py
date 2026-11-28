@@ -4,17 +4,10 @@ import logging
 import os
 import random
 import sys
-import threading
 import time
 from typing import Any
 
-from scrapling.fetchers import (
-    AsyncDynamicSession,
-    AsyncStealthySession,
-    DynamicSession,
-    FetcherSession,
-    StealthySession,
-)
+from scrapling.fetchers import AsyncStealthySession, FetcherSession
 from scrapling.parser import Selector
 from scrapling.spiders import Request, Response, Spider
 
@@ -24,11 +17,12 @@ from core.config import get_hepsiemlak_config
 from core.selectors import get_common_selectors, get_selectors
 from utils.logger import TaskLogLayout, get_logger
 
-from scrapers.common.http_status import is_failed_http_response, response_http_status
-from scrapers.common.proxy_fetch import (
-    DEFAULT_PROXY_CONCURRENCY,
-    ProxyFetchClient,
-    iter_bounded,
+from scrapers.common.http_status import (
+    fetch_with_stealth_fallback,
+    is_challenge_page,
+    is_failed_http_response,
+    response_http_status,
+    switch_to_stealth,
 )
 
 from .listings import extract_listings_from_html, extract_total_pages
@@ -43,51 +37,17 @@ from .urls import (
 logger = get_logger(__name__)
 task_log = TaskLogLayout(logger)
 
-SUPPORTED_SCRAPLING_METHODS = (
-    "scrapling_stealth_session",
-    "scrapling_fetcher_session",
-    "scrapling_dynamic_session",
-    "scrapling_spider_fetcher_session",
-    "scrapling_spider_dynamic_session",
-    "scrapling_spider_stealth_session",
-)
-
-SESSION_METHODS = {
-    "scrapling_stealth_session",
-    "scrapling_fetcher_session",
-    "scrapling_dynamic_session",
-}
-
-SPIDER_METHOD_TO_SESSION = {
-    "scrapling_spider_fetcher_session": "fetcher",
-    "scrapling_spider_dynamic_session": "dynamic",
-    "scrapling_spider_stealth_session": "stealth",
-}
-
 SPIDER_SESSION_CONFIG: dict[str, dict[str, Any]] = {
     "fetcher": {
-        "concurrent_requests": 3,
-        "download_delay": 0.0,
+        "concurrent_requests": 2,
+        "download_delay": 1.0,
         "timeout_ms": 30000,
         "retries": 3,
         "retry_delay": 1,
         "max_blocked_retries": 3,
     },
-    "dynamic": {
-        "concurrent_requests": 2,
-        "download_delay": 0.0,
-        "timeout_ms": 45000,
-        "retries": 4,
-        "retry_delay": 2,
-        "max_blocked_retries": 4,
-    },
     "stealth": {
-        "concurrent_requests": 1,
-        "download_delay": 0.4,
         "timeout_ms": 60000,
-        "retries": 5,
-        "retry_delay": 2,
-        "max_blocked_retries": 5,
     },
 }
 
@@ -102,11 +62,7 @@ class HepsiemlakScraplingScraper:
         subtype_path: str | None = None,
         selected_cities: list[str] | None = None,
         selected_districts: dict[str, list[str]] | None = None,
-        use_stealth: bool = True,
         headless: bool = True,
-        scraping_method: str | None = None,
-        proxy_enabled: bool = False,
-        proxy_url: str | None = None,
     ):
         base_config = get_hepsiemlak_config()
         category_path = subtype_path or base_config.categories.get(
@@ -122,23 +78,10 @@ class HepsiemlakScraplingScraper:
         self.selected_districts = selected_districts or {}
         self.headless = headless
         self.request_timeout_ms = 45000
-        self.scraping_method = self._resolve_scraping_method(
-            scraping_method, use_stealth
-        )
-        self.proxy_enabled = proxy_enabled
-        self.proxy_fetcher = ProxyFetchClient(
-            enabled=proxy_enabled,
-            proxy_url=proxy_url,
-            max_retries=3,
-            initial_delay=1.5,
-        )
-        self._metrics_lock = threading.Lock()
+        self.scraping_method = "scrapling_spider_fetcher_session"
 
         self.selectors = get_selectors("hepsiemlak", category)
         self.common_selectors = get_common_selectors("hepsiemlak")
-
-        self.session_context = None
-        self.session = None
 
         self.db = None
         self.scrape_session_id = None
@@ -155,20 +98,6 @@ class HepsiemlakScraplingScraper:
             "failed_requests": 0,
             "total_duration": 0,
         }
-
-    @staticmethod
-    def _resolve_scraping_method(
-        scraping_method: str | None, use_stealth: bool
-    ) -> str:
-        if scraping_method is None:
-            return (
-                "scrapling_stealth_session"
-                if use_stealth
-                else "scrapling_fetcher_session"
-            )
-        if scraping_method not in SUPPORTED_SCRAPLING_METHODS:
-            raise ValueError(f"Unsupported scraping_method: {scraping_method}")
-        return scraping_method
 
     @property
     def subtype_name(self) -> str | None:
@@ -204,95 +133,22 @@ class HepsiemlakScraplingScraper:
     def _get_page_number(url: str) -> int:
         return page_number_from_url(url)
 
-    def _create_session(self):
-        if self.proxy_enabled:
-            task_log.line(
-                f"Proxy mode active ({self.proxy_fetcher.proxy_url}); "
-                "Scrapling network sessions are bypassed.",
-            )
-            self.session_context = None
-            self.session = None
-            return None
-
-        if self.scraping_method not in SESSION_METHODS:
-            return None
-
-        listing_results = self.common_selectors.get("listing_results")
-        task_log.line(
-            f"Creating Scrapling session via {self.scraping_method} (headless={self.headless})"
+    def _fetch_with_fallback(self, url: str):
+        settings = SPIDER_SESSION_CONFIG["fetcher"]
+        return fetch_with_stealth_fallback(
+            url,
+            headless=self.headless,
+            wait_selector=self.common_selectors.get("listing_results"),
+            timeout_s=settings["timeout_ms"] // 1000,
+            retries=settings["retries"],
+            retry_delay=settings["retry_delay"],
+            stealth_timeout_ms=SPIDER_SESSION_CONFIG["stealth"]["timeout_ms"],
         )
-        if self.scraping_method == "scrapling_stealth_session":
-            self.session_context = StealthySession(
-                headless=self.headless,
-                solve_cloudflare=True,
-                google_search=False,
-                timeout=self.request_timeout_ms,
-                network_idle=True,
-                wait_selector=listing_results,
-            )
-        elif self.scraping_method == "scrapling_dynamic_session":
-            self.session_context = DynamicSession(
-                headless=self.headless,
-                disable_resources=True,
-                timeout=self.request_timeout_ms,
-                network_idle=False,
-            )
-        else:
-            self.session_context = FetcherSession(
-                stealthy_headers=True,
-                follow_redirects=True,
-                timeout=30,
-                retries=3,
-                retry_delay=1,
-            )
-
-        self.session = (
-            self.session_context.__enter__()
-            if hasattr(self.session_context, "__enter__")
-            else self.session_context
-        )
-        task_log.line(f"Scrapling session ready via {self.scraping_method}")
-        return self.session
-
-    def _close_session(self):
-        if self.session_context and hasattr(self.session_context, "__exit__"):
-            self.session_context.__exit__(None, None, None)
-        elif self.session and hasattr(self.session, "__exit__"):
-            self.session.__exit__(None, None, None)
-        self.session_context = None
-        self.session = None
 
     def fetch_page(self, url: str) -> Selector | None:
         try:
-            if self.proxy_enabled:
-                start_time = time.time()
-                selector = self.proxy_fetcher.fetch_selector(url, task_log=task_log)
-                if not selector:
-                    with self._metrics_lock:
-                        self.metrics["failed_requests"] += 1
-                    return None
-                with self._metrics_lock:
-                    self.metrics["successful_requests"] += 1
-                task_log.line(
-                    f"Fetched {url} in {time.time() - start_time:.2f}s via go_proxy_client "
-                    f"(method={self.scraping_method})"
-                )
-                return selector
-
-            if self.session is None:
-                raise RuntimeError("Session is not initialized")
-
             start_time = time.time()
-            if self.scraping_method == "scrapling_fetcher_session":
-                response = self.session.get(url)
-            else:
-                fetch_kwargs: dict[str, Any] = {"timeout": self.request_timeout_ms}
-                if self.scraping_method == "scrapling_stealth_session":
-                    fetch_kwargs["network_idle"] = True
-                wait_selector = self.common_selectors.get("listing_results")
-                if wait_selector:
-                    fetch_kwargs["wait_selector"] = wait_selector
-                response = self.session.fetch(url, **fetch_kwargs)
+            response = self._fetch_with_fallback(url)
 
             if not response:
                 self.metrics["failed_requests"] += 1
@@ -425,49 +281,9 @@ class HepsiemlakScraplingScraper:
             return total_pages
         return min(requested_max_pages, total_pages)
 
-    def _fetch_spider_seed_page(
-        self, url: str, session_mode: str
-    ) -> Selector | None:
-        mode_settings: dict[str, Any] = SPIDER_SESSION_CONFIG[session_mode]
-        listing_results = self.common_selectors.get("listing_results")
-
+    def _fetch_spider_seed_page(self, url: str) -> Selector | None:
         try:
-            if session_mode == "fetcher":
-                with FetcherSession(
-                    stealthy_headers=True,
-                    follow_redirects=True,
-                    timeout=mode_settings["timeout_ms"] // 1000,
-                    retries=mode_settings["retries"],
-                    retry_delay=mode_settings["retry_delay"],
-                ) as session:
-                    response = session.get(url)
-            elif session_mode == "dynamic":
-                with DynamicSession(
-                    headless=self.headless,
-                    disable_resources=True,
-                    timeout=mode_settings["timeout_ms"],
-                    retries=mode_settings["retries"],
-                    retry_delay=mode_settings["retry_delay"],
-                    network_idle=False,
-                ) as session:
-                    fetch_kwargs = {"timeout": mode_settings["timeout_ms"]}
-                    if listing_results:
-                        fetch_kwargs["wait_selector"] = listing_results
-                    response = session.fetch(url, **fetch_kwargs)
-            else:
-                with StealthySession(
-                    headless=self.headless,
-                    solve_cloudflare=True,
-                    google_search=False,
-                    timeout=mode_settings["timeout_ms"],
-                    network_idle=True,
-                    disable_resources=True,
-                ) as session:
-                    fetch_kwargs = {"timeout": mode_settings["timeout_ms"]}
-                    if listing_results:
-                        fetch_kwargs["wait_selector"] = listing_results
-                    response = session.fetch(url, **fetch_kwargs)
-
+            response = self._fetch_with_fallback(url)
             if not response or is_failed_http_response(response):
                 return None
             return response
@@ -482,207 +298,6 @@ class HepsiemlakScraplingScraper:
         """DB bagliyken ilan dict'lerini RAM'de biriktirme (sayfa bazli persist edilir)."""
         return self.db is None
 
-    def _fetch_location_pages_proxy(
-        self,
-        location_name: str,
-        location_url: str,
-        max_pages: int | None,
-        city: str | None = None,
-        district: str | None = None,
-    ) -> tuple[int, list[tuple[int, str, list[dict[str, Any]]]]]:
-        first_page = self.fetch_page(location_url)
-        if not first_page:
-            return 0, []
-
-        pages_to_scrape = self._resolve_page_limit(
-            self.get_total_pages(first_page), max_pages
-        )
-        first_url = self._build_page_url(location_url, 1)
-        pages_by_num: dict[int, tuple[str, list[dict[str, Any]]]] = {
-            1: (
-                first_url,
-                self.extract_listings_from_page(
-                    first_page,
-                    city=city,
-                    district=district,
-                    page_url=getattr(first_page, "url", first_url),
-                ),
-            )
-        }
-
-        if pages_to_scrape > 1:
-            def _fetch_one(page_num: int) -> tuple[str, list[dict[str, Any]] | None]:
-                page_url = self._build_page_url(location_url, page_num)
-                selector = self.fetch_page(page_url)
-                if not selector:
-                    return page_url, None
-                extracted = self.extract_listings_from_page(
-                    selector,
-                    city=city,
-                    district=district,
-                    page_url=getattr(selector, "url", page_url),
-                )
-                return page_url, extracted
-
-            for page_num, (page_url, extracted) in iter_bounded(
-                range(2, pages_to_scrape + 1),
-                _fetch_one,
-                max_workers=min(DEFAULT_PROXY_CONCURRENCY, pages_to_scrape - 1),
-            ):
-                if extracted is not None:
-                    pages_by_num[page_num] = (page_url, extracted)
-
-        ordered = [
-            (page_num, *pages_by_num[page_num])
-            for page_num in sorted(pages_by_num)
-        ]
-        return pages_to_scrape, ordered
-
-    def _persist_location_pages(
-        self,
-        location_name: str,
-        location_url: str,
-        pages_to_scrape: int,
-        pages_data: list[tuple[int, str, list[dict[str, Any]]]],
-        progress_callback=None,
-    ) -> list[dict[str, Any]]:
-        listings: list[dict[str, Any]] = []
-        self._log_location_start(location_name, location_url)
-        if not pages_to_scrape:
-            task_log.line(f"⚠️ İlk sayfa alınamadı: {location_name}", level="warning")
-            if progress_callback:
-                progress_callback(f"{location_name} atlandı", progress=100)
-            return listings
-
-        self._log_location_plan(location_name, pages_to_scrape)
-        pages_map = {page_num: (page_url, items) for page_num, page_url, items in pages_data}
-        location_count = 0
-
-        for page_num in range(1, pages_to_scrape + 1):
-            task_log.line(
-                f"🔍 [{page_num}/{pages_to_scrape}] {location_name} - Sayfa {page_num} taranıyor..."
-            )
-            entry = pages_map.get(page_num)
-            if entry is None:
-                task_log.line(
-                    f"   ⚠️ Sayfa {page_num} alınamadı, atlanıyor", level="warning"
-                )
-                continue
-            _page_url, page_listings = entry
-            if progress_callback:
-                progress_callback(
-                    f"{location_name} - Sayfa {page_num}/{pages_to_scrape}",
-                    current=page_num,
-                    total=pages_to_scrape,
-                    progress=int((page_num / max(1, pages_to_scrape)) * 100),
-                )
-            location_count += len(page_listings)
-            if self._retain_listings:
-                listings.extend(page_listings)
-            new_count, updated_count, unchanged_count = self._persist_listings(
-                page_listings
-            )
-            self._report_page_persist_result(
-                page_num=page_num,
-                extracted_count=len(page_listings),
-                new_count=new_count,
-                updated_count=updated_count,
-                unchanged_count=unchanged_count,
-                location_name=location_name,
-            )
-            self.metrics["total_pages"] += 1
-
-        task_log.line(f"✅ {location_name} tamamlandı - {location_count} ilan işlendi")
-        return listings
-
-    def _scrape_location_with_session(
-        self,
-        location_name: str,
-        location_url: str,
-        max_pages: int | None,
-        city: str | None = None,
-        district: str | None = None,
-        progress_callback=None,
-    ) -> list[dict[str, Any]]:
-        if self.proxy_enabled:
-            pages_to_scrape, pages_data = self._fetch_location_pages_proxy(
-                location_name=location_name,
-                location_url=location_url,
-                max_pages=max_pages,
-                city=city,
-                district=district,
-            )
-            return self._persist_location_pages(
-                location_name=location_name,
-                location_url=location_url,
-                pages_to_scrape=pages_to_scrape,
-                pages_data=pages_data,
-                progress_callback=progress_callback,
-            )
-
-        listings: list[dict[str, Any]] = []
-        location_count = 0
-        self._log_location_start(location_name, location_url)
-        first_page = self.fetch_page(location_url)
-        if not first_page:
-            task_log.line(f"⚠️ İlk sayfa alınamadı: {location_name}", level="warning")
-            if progress_callback:
-                progress_callback(f"{location_name} atlandı", progress=100)
-            return listings
-
-        pages_to_scrape = self._resolve_page_limit(
-            self.get_total_pages(first_page), max_pages
-        )
-        self._log_location_plan(location_name, pages_to_scrape)
-
-        for page_num in range(1, pages_to_scrape + 1):
-            current_url = self._build_page_url(location_url, page_num)
-            task_log.line(
-                f"🔍 [{page_num}/{pages_to_scrape}] {location_name} - Sayfa {page_num} taranıyor..."
-            )
-            selector = first_page if page_num == 1 else self.fetch_page(current_url)
-            if not selector:
-                task_log.line(
-                    f"   ⚠️ Sayfa {page_num} alınamadı, atlanıyor", level="warning"
-                )
-                continue
-
-            if progress_callback:
-                progress_callback(
-                    f"{location_name} - Sayfa {page_num}/{pages_to_scrape}",
-                    current=page_num,
-                    total=pages_to_scrape,
-                    progress=int((page_num / max(1, pages_to_scrape)) * 100),
-                )
-
-            page_listings = self.extract_listings_from_page(
-                selector,
-                city=city,
-                district=district,
-                page_url=getattr(selector, "url", current_url),
-            )
-            location_count += len(page_listings)
-            if self._retain_listings:
-                listings.extend(page_listings)
-            new_count, updated_count, unchanged_count = self._persist_listings(
-                page_listings
-            )
-            self._report_page_persist_result(
-                page_num=page_num,
-                extracted_count=len(page_listings),
-                new_count=new_count,
-                updated_count=updated_count,
-                unchanged_count=unchanged_count,
-                location_name=location_name,
-            )
-            self.metrics["total_pages"] += 1
-
-            if page_num < pages_to_scrape:
-                time.sleep(random.SystemRandom().uniform(1, 3))
-
-        task_log.line(f"✅ {location_name} tamamlandı - {location_count} ilan işlendi")
-        return listings
-
     def _scrape_location_with_spider(
         self,
         location_name: str,
@@ -692,8 +307,8 @@ class HepsiemlakScraplingScraper:
         district: str | None = None,
         progress_callback=None,
     ) -> list[dict[str, Any]]:
-        session_mode = SPIDER_METHOD_TO_SESSION[self.scraping_method]
-        mode_settings: dict[str, Any] = SPIDER_SESSION_CONFIG[session_mode]
+        mode_settings: dict[str, Any] = SPIDER_SESSION_CONFIG["fetcher"]
+        stealth_timeout_ms: int = SPIDER_SESSION_CONFIG["stealth"]["timeout_ms"]
         listing_results = self.common_selectors.get("listing_results")
         spider_errors: list[dict[str, str]] = []
         visited_pages: set[int] = set()
@@ -703,7 +318,7 @@ class HepsiemlakScraplingScraper:
         outer = self
 
         self._log_location_start(location_name, location_url)
-        seed_page = self._fetch_spider_seed_page(location_url, session_mode)
+        seed_page = self._fetch_spider_seed_page(location_url)
         pages_to_scrape = self._resolve_page_limit(
             self.get_total_pages(seed_page) if seed_page else None,
             max_pages,
@@ -758,7 +373,7 @@ class HepsiemlakScraplingScraper:
             logging.getLogger("scrapling.spiders").setLevel(logging.ERROR)
 
             class HepsiemlakSpider(Spider):
-                name = f"hepsiemlak_{session_mode}_{outer._normalize_text(location_name)}"
+                name = f"hepsiemlak_fetcher_{outer._normalize_text(location_name)}"
                 start_urls = target_urls
                 allowed_domains = {"hepsiemlak.com"}
                 concurrent_requests = mode_settings["concurrent_requests"]
@@ -767,53 +382,48 @@ class HepsiemlakScraplingScraper:
                 logging_level = logging.WARNING
 
                 def configure_sessions(self, manager):
-                    if session_mode == "fetcher":
-                        manager.add(
-                            "default",
-                            FetcherSession(
-                                stealthy_headers=True,
-                                follow_redirects=True,
-                                timeout=mode_settings["timeout_ms"] // 1000,
-                                retries=mode_settings["retries"],
-                                retry_delay=mode_settings["retry_delay"],
-                            ),
-                            default=True,
-                        )
-                    elif session_mode == "dynamic":
-                        manager.add(
-                            "default",
-                            AsyncDynamicSession(
-                                headless=outer.headless,
-                                disable_resources=True,
-                                timeout=mode_settings["timeout_ms"],
-                                retries=mode_settings["retries"],
-                                retry_delay=mode_settings["retry_delay"],
-                                network_idle=False,
-                            ),
-                            default=True,
-                        )
-                    else:
-                        manager.add(
-                            "default",
-                            AsyncStealthySession(
-                                headless=outer.headless,
-                                solve_cloudflare=True,
-                                disable_resources=True,
-                                timeout=mode_settings["timeout_ms"],
-                                retries=mode_settings["retries"],
-                                retry_delay=mode_settings["retry_delay"],
-                                network_idle=False,
-                            ),
-                            default=True,
-                        )
+                    manager.add(
+                        "default",
+                        FetcherSession(
+                            stealthy_headers=True,
+                            follow_redirects=True,
+                            timeout=mode_settings["timeout_ms"] // 1000,
+                            retries=mode_settings["retries"],
+                            retry_delay=mode_settings["retry_delay"],
+                        ),
+                        default=True,
+                    )
+                    # Engellenen istekler için tembel açılır; max_pages eşzamanlı istek sayısına eşit.
+                    manager.add(
+                        "stealth",
+                        AsyncStealthySession(
+                            headless=outer.headless,
+                            solve_cloudflare=True,
+                            disable_resources=True,
+                            timeout=stealth_timeout_ms,
+                            network_idle=False,
+                            max_pages=mode_settings["concurrent_requests"],
+                        ),
+                        lazy=True,
+                    )
 
                 async def start_requests(self):
-                    start_kwargs: dict[str, Any] = {}
-                    if session_mode != "fetcher" and listing_results:
-                        start_kwargs["wait_selector"] = listing_results
                     sid = self._session_manager.default_session_id
                     for url in self.start_urls:
-                        yield Request(url, sid=sid, callback=self.parse, **start_kwargs)
+                        yield Request(url, sid=sid, callback=self.parse)
+
+                async def is_blocked(self, response):
+                    return await super().is_blocked(response) or is_challenge_page(
+                        response.body
+                    )
+
+                async def retry_blocked_request(self, request, response):
+                    if switch_to_stealth(request, listing_results):
+                        task_log.line(
+                            f"Engellendi, stealth ile tekrar deneniyor: {request.url}",
+                            level="warning",
+                        )
+                    return request
 
                 async def on_error(self, request, error):
                     spider_errors.append(
@@ -915,15 +525,6 @@ class HepsiemlakScraplingScraper:
         district: str | None = None,
         progress_callback=None,
     ) -> list[dict[str, Any]]:
-        if self.proxy_enabled or self.scraping_method in SESSION_METHODS:
-            return self._scrape_location_with_session(
-                location_name=location_name,
-                location_url=location_url,
-                max_pages=max_pages,
-                city=city,
-                district=district,
-                progress_callback=progress_callback,
-            )
         return self._scrape_location_with_spider(
             location_name=location_name,
             location_url=location_url,
@@ -960,120 +561,55 @@ class HepsiemlakScraplingScraper:
         all_listings: list[dict[str, Any]] = []
         total_cities = len(self.selected_cities)
 
-        if (not self.proxy_enabled) and self.scraping_method in SESSION_METHODS:
-            task_log.line(
-                f"Initializing session-backed scraping flow for {self.scraping_method}"
+        for city_idx, city in enumerate(self.selected_cities, 1):
+            city_callback = self._make_city_progress_callback(
+                progress_callback, city_idx, total_cities, city
             )
-            self._create_session()
 
-        try:
-            if self.proxy_enabled:
-                targets: list[tuple[str, str | None, str, str]] = []
-                for city in self.selected_cities:
-                    if self.selected_districts and city in self.selected_districts:
-                        districts = self.selected_districts[city]
-                        for district_idx, district in enumerate(districts, 1):
-                            targets.append(
-                                (
-                                    city,
-                                    district,
-                                    f"{district} ({district_idx}/{len(districts)})",
-                                    self._get_district_url(district),
-                                )
-                            )
-                    else:
-                        targets.append((city, None, city, self._get_city_url(city)))
-
-                completed_count = 0
-
-                def _fetch_target(target: tuple[str, str | None, str, str]):
-                    t_city, t_district, t_name, t_url = target
-                    return self._fetch_location_pages_proxy(
-                        location_name=t_name,
-                        location_url=t_url,
+            if self.selected_districts and city in self.selected_districts:
+                district_results: dict[str, list[dict[str, Any]]] = {}
+                districts = self.selected_districts[city]
+                for district_idx, district in enumerate(districts, 1):
+                    district_listings = self._scrape_location(
+                        location_name=f"{district} ({district_idx}/{len(districts)})",
+                        location_url=self._get_district_url(district),
                         max_pages=max_pages,
-                        city=t_city,
-                        district=t_district,
+                        city=city,
+                        district=district,
+                        progress_callback=city_callback,
                     )
-
-                for target, (pages_to_scrape, pages_data) in iter_bounded(
-                    targets, _fetch_target, max_workers=DEFAULT_PROXY_CONCURRENCY
-                ):
-                    t_city, t_district, t_name, t_url = target
-                    completed_count += 1
-                    target_callback = self._make_city_progress_callback(
-                        progress_callback,
-                        completed_count,
-                        max(1, len(targets)),
-                        f"{t_city}/{t_district}" if t_district else t_city,
-                    )
-                    target_listings = self._persist_location_pages(
-                        location_name=t_name,
-                        location_url=t_url,
-                        pages_to_scrape=pages_to_scrape,
-                        pages_data=pages_data,
-                        progress_callback=target_callback,
-                    )
-                    if target_listings:
-                        if t_district is not None:
-                            city_bucket = all_results.setdefault(t_city, {})
-                            city_bucket[t_district] = target_listings
-                        else:
-                            all_results[t_city] = target_listings
-                        all_listings.extend(target_listings)
+                    if district_listings:
+                        district_results[district] = district_listings
+                        all_listings.extend(district_listings)
+                    if district_idx < len(districts):
+                        time.sleep(random.SystemRandom().uniform(1, 3))
+                if district_results:
+                    all_results[city] = district_results
             else:
-                for city_idx, city in enumerate(self.selected_cities, 1):
-                    city_callback = self._make_city_progress_callback(
-                        progress_callback, city_idx, total_cities, city
-                    )
-
-                    if self.selected_districts and city in self.selected_districts:
-                        district_results: dict[str, list[dict[str, Any]]] = {}
-                        districts = self.selected_districts[city]
-                        for district_idx, district in enumerate(districts, 1):
-                            district_listings = self._scrape_location(
-                                location_name=f"{district} ({district_idx}/{len(districts)})",
-                                location_url=self._get_district_url(district),
-                                max_pages=max_pages,
-                                city=city,
-                                district=district,
-                                progress_callback=city_callback,
-                            )
-                            if district_listings:
-                                district_results[district] = district_listings
-                                all_listings.extend(district_listings)
-                            if district_idx < len(districts):
-                                time.sleep(random.SystemRandom().uniform(1, 3))
-                        if district_results:
-                            all_results[city] = district_results
-                    else:
-                        city_listings = self._scrape_location(
-                            location_name=city,
-                            location_url=self._get_city_url(city),
-                            max_pages=max_pages,
-                            city=city,
-                            progress_callback=city_callback,
-                        )
-                        if city_listings:
-                            all_results[city] = city_listings
-                            all_listings.extend(city_listings)
-
-                    if city_idx < total_cities:
-                        time.sleep(random.SystemRandom().uniform(2, 4))
-
-            self.metrics["end_time"] = time.time()
-            self.metrics["total_duration"] = (
-                self.metrics["end_time"] - self.metrics["start_time"]
-            )
-            self.metrics["total_listings"] = self.total_scraped_count
-            if self.total_scraped_count == 0 and self.metrics["failed_requests"] > 0:
-                raise RuntimeError(
-                    f"Tarama başarısız: 0 ilan, {self.metrics['failed_requests']} başarısız istek"
+                city_listings = self._scrape_location(
+                    location_name=city,
+                    location_url=self._get_city_url(city),
+                    max_pages=max_pages,
+                    city=city,
+                    progress_callback=city_callback,
                 )
-            return all_results, all_listings
-        finally:
-            self._close_session()
-            self.proxy_fetcher.close()
+                if city_listings:
+                    all_results[city] = city_listings
+                    all_listings.extend(city_listings)
+
+            if city_idx < total_cities:
+                time.sleep(random.SystemRandom().uniform(2, 4))
+
+        self.metrics["end_time"] = time.time()
+        self.metrics["total_duration"] = (
+            self.metrics["end_time"] - self.metrics["start_time"]
+        )
+        self.metrics["total_listings"] = self.total_scraped_count
+        if self.total_scraped_count == 0 and self.metrics["failed_requests"] > 0:
+            raise RuntimeError(
+                f"Tarama başarısız: 0 ilan, {self.metrics['failed_requests']} başarısız istek"
+            )
+        return all_results, all_listings
 
     def start_scraping(
         self, max_pages_per_city: int = 3, max_pages_per_district: int = 2
@@ -1166,7 +702,6 @@ def test_scrapling_scraper():
         category="konut",
         selected_cities=["Istanbul"],
         selected_districts={"Istanbul": ["Kadikoy"]},
-        scraping_method="scrapling_fetcher_session",
         headless=True,
     )
     try:

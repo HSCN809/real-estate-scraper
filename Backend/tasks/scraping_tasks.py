@@ -1,8 +1,5 @@
 """Celery kazima gorevleri - ayri worker konteynerinde calisir."""
 
-import os
-
-from api.schemas import SUPPORTED_SCRAPING_METHODS
 from celery import current_task
 from celery.exceptions import SoftTimeLimitExceeded
 from celery_app import celery_app
@@ -10,33 +7,6 @@ from core.task_status import TASK_STATUS_RUNNING, TaskCancelled, TaskStatusStore
 from utils.logger import get_logger
 
 logger = get_logger("celery.scraping")
-
-
-def _go_proxy_enabled(scraping_method: str, proxy_enabled: bool) -> bool:
-    """Selenium cannot use the Go JSON API as --proxy-server. Other methods can."""
-    if scraping_method == "selenium":
-        if proxy_enabled:
-            logger.warning(
-                "proxy_enabled ignored for selenium; Go proxy is not an HTTP proxy"
-            )
-        return False
-    if proxy_enabled:
-        return True
-    return os.getenv("USE_GO_PROXY", "").strip().lower() in {"1", "true", "yes"}
-
-
-def _validate_scraping_method(scraping_method: str) -> str | None:
-    if scraping_method == "go_proxy":
-        return (
-            "scraping_method='go_proxy' is deprecated. "
-            "Use a regular method with proxy_enabled=true."
-        )
-    if scraping_method not in SUPPORTED_SCRAPING_METHODS:
-        return (
-            f"Unsupported scraping_method: {scraping_method}. "
-            f"Supported values: {', '.join(SUPPORTED_SCRAPING_METHODS)}"
-        )
-    return None
 
 
 class TaskProgressManager:
@@ -164,8 +134,6 @@ def scrape_hepsiemlak_task(
     cities: list[str],
     districts: dict[str, list[str]] | None,
     max_pages: int = 50,
-    scraping_method: str = "selenium",
-    proxy_enabled: bool = False,
 ):
     """Celery worker'da calisan HepsiEmlak kazima gorevi."""
     task_id = self.request.id
@@ -173,7 +141,7 @@ def scrape_hepsiemlak_task(
 
     logger.info(
         f"[Task {task_id}] Starting HepsiEmlak scrape: {listing_type}/{category}, "
-        f"method={scraping_method}, proxy_enabled={proxy_enabled}, cities={cities}"
+        f"cities={cities}"
     )
     progress_manager.update(
         message="HepsiEmlak taraması başlatılıyor...",
@@ -183,22 +151,15 @@ def scrape_hepsiemlak_task(
     )
 
     # Dongusel import'lari onlemek ve dogru baslatmayi saglamak icin burada import et
-    from core.driver_manager import DriverManager
     from core.failed_pages_tracker import failed_pages_tracker
     from database import crud
     from database.connection import get_db_session
 
-    manager = None
-    driver = None
     db = None
     scrape_session = None
     scraper = None
 
     try:
-        method_error = _validate_scraping_method(scraping_method)
-        if method_error:
-            logger.warning(f"[Task {task_id}] Invalid scraping method: {method_error}")
-            raise ValueError(method_error)
         db = get_db_session()
 
         # Basarisiz sayfa takipcisini sifirla
@@ -227,45 +188,22 @@ def scrape_hepsiemlak_task(
         progress_callback = _make_progress_callback(progress_manager)
 
         # Kaziyiciyi olustur
-        go_proxy_url = os.getenv("GO_PROXY_URL", "http://invisible-proxy:8080")
-        proxy_on = _go_proxy_enabled(scraping_method, proxy_enabled)
-        if scraping_method == "selenium":
-            from scrapers.hepsiemlak.main import HepsiemlakScraper
+        from scrapers.hepsiemlak.scrapling_scraper import HepsiemlakScraplingScraper
 
-            manager = DriverManager()
-            driver = manager.start()
-
-            scraper = HepsiemlakScraper(
-                driver=driver,
-                listing_type=listing_type,
-                category=category,
-                subtype_path=subtype_path,
-                selected_cities=cities,
-                selected_districts=districts,
-            )
-        else:
-            from scrapers.hepsiemlak.scrapling_scraper import HepsiemlakScraplingScraper
-
-            scraper = HepsiemlakScraplingScraper(
-                listing_type=listing_type,
-                category=category,
-                subtype_path=subtype_path,
-                selected_cities=cities,
-                selected_districts=districts,
-                scraping_method=scraping_method,
-                headless=True,
-                proxy_enabled=proxy_on,
-                proxy_url=go_proxy_url,
-            )
+        scraper = HepsiemlakScraplingScraper(
+            listing_type=listing_type,
+            category=category,
+            subtype_path=subtype_path,
+            selected_cities=cities,
+            selected_districts=districts,
+            headless=True,
+        )
 
         # Veritabanı oturumunu ayarla
         scraper.db = db
         scraper.scrape_session_id = scrape_session.id
 
-        logger.info(
-            f"[Task {task_id}] Starting scraping API call with "
-            f"method={scraping_method}, proxy_enabled={proxy_enabled}"
-        )
+        logger.info(f"[Task {task_id}] Starting scraping API call")
 
         from utils.logger import reset_task_ui_log_sink, set_task_ui_log_sink
 
@@ -350,8 +288,6 @@ def scrape_hepsiemlak_task(
         finally:
             if db:
                 db.close()
-            if manager:
-                manager.stop()
 
 
 @celery_app.task(bind=True, name="scrape_emlakjet")
@@ -364,17 +300,12 @@ def scrape_emlakjet_task(
     districts: dict[str, list[str]] | None,
     max_listings: int = 0,
     max_pages: int | None = None,
-    scraping_method: str = "selenium",
-    proxy_enabled: bool = False,
 ):
     """Celery worker'da calisan EmlakJet kazima gorevi."""
     task_id = self.request.id
     progress_manager = TaskProgressManager(task_id)
 
-    logger.info(
-        f"[Task {task_id}] Starting EmlakJet scrape: {listing_type}/{category}, "
-        f"method={scraping_method}, proxy_enabled={proxy_enabled}"
-    )
+    logger.info(f"[Task {task_id}] Starting EmlakJet scrape: {listing_type}/{category}")
     progress_manager.update(
         message="EmlakJet taraması başlatılıyor...",
         progress=0,
@@ -382,23 +313,15 @@ def scrape_emlakjet_task(
         platform="emlakjet",
     )
 
-    from core.config import get_emlakjet_config
-    from core.driver_manager import DriverManager
     from database import crud
     from database.connection import get_db_session
 
-    manager = None
     db = None
     scrape_session = None
     scraper = None
 
     try:
-        method_error = _validate_scraping_method(scraping_method)
-        if method_error:
-            logger.warning(f"[Task {task_id}] Invalid scraping method: {method_error}")
-            raise ValueError(method_error)
         db = get_db_session()
-        config = get_emlakjet_config()
 
         # subtype_path'tan alt_kategori çıkar
         alt_kategori = None
@@ -420,43 +343,18 @@ def scrape_emlakjet_task(
         db.commit()
         logger.info(f"[Task {task_id}] ScrapeSession created: ID={scrape_session.id}")
 
-        # Temel URL'yi olustur
-        if subtype_path:
-            base_url = config.base_url + subtype_path
-        else:
-            category_path = config.categories[listing_type].get(category, "")
-            base_url = config.base_url + category_path
-
         progress_callback = _make_progress_callback(progress_manager)
 
-        go_proxy_url = os.getenv("GO_PROXY_URL", "http://invisible-proxy:8080")
-        proxy_on = _go_proxy_enabled(scraping_method, proxy_enabled)
-        if scraping_method == "selenium":
-            from scrapers.emlakjet.main import EmlakJetScraper
+        from scrapers.emlakjet.scrapling_scraper import EmlakJetScraplingScraper
 
-            manager = DriverManager()
-            driver = manager.start()
-            scraper = EmlakJetScraper(
-                driver=driver,
-                base_url=base_url,
-                category=category,
-                listing_type=listing_type,
-                subtype_path=subtype_path,
-            )
-        else:
-            from scrapers.emlakjet.scrapling_scraper import EmlakJetScraplingScraper
-
-            scraper = EmlakJetScraplingScraper(
-                listing_type=listing_type,
-                category=category,
-                subtype_path=subtype_path,
-                selected_cities=cities,
-                selected_districts=districts,
-                scraping_method=scraping_method,
-                headless=True,
-                proxy_enabled=proxy_on,
-                proxy_url=go_proxy_url,
-            )
+        scraper = EmlakJetScraplingScraper(
+            listing_type=listing_type,
+            category=category,
+            subtype_path=subtype_path,
+            selected_cities=cities,
+            selected_districts=districts,
+            headless=True,
+        )
 
         # Veritabanı oturumunu kazıyıcıya ayarla
         scraper.db = db
@@ -542,5 +440,3 @@ def scrape_emlakjet_task(
         finally:
             if db:
                 db.close()
-            if manager:
-                manager.stop()

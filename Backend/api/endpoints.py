@@ -28,7 +28,6 @@ from starlette.concurrency import run_in_threadpool
 from tasks.scraping_tasks import scrape_emlakjet_task, scrape_hepsiemlak_task
 
 from api.schemas import (
-    SUPPORTED_SCRAPING_METHODS,
     ActiveTasksResponse,
     ScrapeRequest,
     ScrapeStartResponse,
@@ -69,25 +68,6 @@ CATEGORY_NAMES = {
     "devren_isyeri": "Devren İşyeri",
     "gunluk_kiralik": "Günlük Kiralık",
 }
-
-
-def _validate_scraping_method_or_raise(scraping_method: str) -> None:
-    if scraping_method == "go_proxy":
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "scraping_method='go_proxy' artik desteklenmiyor. "
-                "Bir scraping yontemi secip proxy_enabled=true gonderin."
-            ),
-        )
-    if scraping_method not in SUPPORTED_SCRAPING_METHODS:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"Gecersiz scraping_method: {scraping_method}. "
-                f"Desteklenenler: {', '.join(SUPPORTED_SCRAPING_METHODS)}"
-            ),
-        )
 
 
 def _require_task_status_store():
@@ -198,8 +178,6 @@ def scrape_emlakjet(
     request: ScrapeRequest, current_user: Any = Depends(get_current_user)
 ):
     """Celery ile EmlakJet tarama görevi başlat."""
-    _validate_scraping_method_or_raise(request.scraping_method)
-
     task_status = _enqueue_scrape_task(
         scrape_emlakjet_task,
         kwargs={
@@ -210,8 +188,6 @@ def scrape_emlakjet(
             "districts": request.districts,
             "max_listings": 0,
             "max_pages": request.max_pages,
-            "scraping_method": request.scraping_method,
-            "proxy_enabled": request.proxy_enabled,
         },
         message="EmlakJet taraması sıraya alındı.",
         platform="emlakjet",
@@ -230,7 +206,6 @@ def scrape_hepsiemlak(
     request: ScrapeRequest, current_user: Any = Depends(get_current_user)
 ):
     """Celery ile HepsiEmlak tarama görevi başlat."""
-    _validate_scraping_method_or_raise(request.scraping_method)
     if not request.cities:
         raise HTTPException(status_code=400, detail="En az bir şehir seçmelisiniz")
 
@@ -251,8 +226,6 @@ def scrape_hepsiemlak(
             "cities": request.cities,
             "districts": request.districts,
             "max_pages": request.max_pages,
-            "scraping_method": request.scraping_method,
-            "proxy_enabled": request.proxy_enabled,
         },
         message="HepsiEmlak taraması sıraya alındı.",
         platform="hepsiemlak",

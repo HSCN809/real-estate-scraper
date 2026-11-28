@@ -5,7 +5,6 @@ from typing import Any
 
 __all__ = [
     "ArsaParser",
-    "EmlakJetScraper",
     "EmlakJetScraplingScraper",
     "IsyeriParser",
     "KonutParser",
@@ -14,7 +13,6 @@ __all__ = [
 
 _EXPORTS = {
     "ArsaParser": (".parsers", "ArsaParser"),
-    "EmlakJetScraper": (".main", "EmlakJetScraper"),
     "EmlakJetScraplingScraper": (".scrapling_scraper", "EmlakJetScraplingScraper"),
     "IsyeriParser": (".parsers", "IsyeriParser"),
     "KonutParser": (".parsers", "KonutParser"),

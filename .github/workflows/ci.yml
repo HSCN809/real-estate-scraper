@@ -86,33 +86,6 @@ jobs:
       - name: Dependency audit (npm audit)
         run: npm audit --audit-level=high
 
-  go-proxy:
-    name: Go Proxy
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: Backend/go
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: "Backend/go/go.mod"
-          cache-dependency-path: "Backend/go/go.sum"
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Unit tests
-        run: go test -short -race -count=1 -cover ./...
-
-      - name: Build binary
-        run: go build -mod=readonly -o /tmp/invisible-proxy .
-
-      - name: Vulnerability check (govulncheck - advisory)
-        continue-on-error: true
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
-
   compose-validate:
     name: Docker Compose Config
     runs-on: ubuntu-latest

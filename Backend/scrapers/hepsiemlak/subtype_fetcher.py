@@ -1,14 +1,12 @@
-"""HepsiEmlak alt kategori çekici ve önbellek yöneticisi - Selenium ile bir kez çeker, JSON'a kaydeder, sonra hep dosyadan okur"""
+"""HepsiEmlak alt kategori çekici ve önbellek yöneticisi - JSON dosyasından okur"""
 
 import json
 import os
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from core.config import get_hepsiemlak_config
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -89,63 +87,6 @@ def parse_hepsiemlak_subtype_links(
     return subtypes
 
 
-def fetch_all_subcategories_with_selenium() -> dict[str, dict[str, list[dict]]]:
-    """Tüm kategori/listing_type kombinasyonları için alt kategorileri Selenium ile çek"""
-    from core.driver_manager import DriverManager
-
-    config = get_hepsiemlak_config()
-    all_subcategories: dict[str, dict[str, list[dict]]] = {}
-
-    manager = DriverManager()
-    driver = None
-
-    try:
-        driver = manager.start()
-
-        for listing_type in ["satilik", "kiralik"]:
-            all_subcategories[listing_type] = {}
-
-            for category, path in config.categories[listing_type].items():
-                url = f"{config.base_url}{path}"
-                logger.info(f"Fetching: {listing_type}/{category} -> {url}")
-                print(f"[>] Cekiliyor: {listing_type}/{category}")
-
-                try:
-                    driver.get(url)
-                    time.sleep(4)
-                    links = driver.execute_script(
-                        """
-                        return [...document.querySelectorAll('a.sub-category-link')].map((a) => ({
-                          name: (a.querySelector('.sub-category-select-item') || a).innerText.trim(),
-                          href: a.href || a.getAttribute('href') || ''
-                        }));
-                        """
-                    )
-                    subtypes = parse_hepsiemlak_subtype_links(links or [], listing_type)
-                    all_subcategories[listing_type][category] = subtypes
-                    print(f"   [+] {len(subtypes)} alt kategori bulundu")
-
-                except Exception as e:
-                    logger.error(f"Error fetching {category}: {e}")
-                    all_subcategories[listing_type][category] = []
-
-    except Exception as e:
-        logger.error(f"Driver error: {e}")
-    finally:
-        # Driver'ı güvenli bir şekilde kapat
-        if driver:
-            try:
-                driver.quit()
-            except Exception:  # nosec
-                pass
-        try:
-            manager.stop()
-        except Exception:  # nosec
-            pass
-
-    return all_subcategories
-
-
 def fetch_subtypes(listing_type: str, category: str) -> list[dict]:
     """JSON dosyasından alt kategorileri oku; dosya yoksa boş liste döndürür"""
     data = load_subcategories_from_json()
@@ -157,35 +98,3 @@ def get_cached_subtypes(listing_type: str, category: str) -> list[dict] | None:
     if SUBCATEGORIES_JSON_PATH.exists():
         return fetch_subtypes(listing_type, category)
     return None
-
-
-def ensure_subcategories_exist():
-    """JSON dosyasi yoksa Selenium ile cek ve kaydet"""
-    if not SUBCATEGORIES_JSON_PATH.exists():
-        print("[!] Subcategories JSON dosyasi bulunamadi. Selenium ile cekiliyor...")
-        data = fetch_all_subcategories_with_selenium()
-        save_subcategories_to_json(data)
-        print("[+] Subcategories kaydedildi!")
-    else:
-        print("[OK] Subcategories JSON dosyasi mevcut")
-
-
-def refresh_subcategories():
-    """Subcategories'i yeniden cek ve kaydet"""
-    print("[*] Subcategories yenileniyor...")
-    data = merge_subcategories(
-        fetch_all_subcategories_with_selenium(),
-        load_subcategories_from_json(),
-    )
-    save_subcategories_to_json(data)
-    print("[+] Subcategories guncellendi!")
-
-
-# CLI için
-if __name__ == "__main__":
-    import sys
-
-    if len(sys.argv) > 1 and sys.argv[1] == "--refresh":
-        refresh_subcategories()
-    else:
-        ensure_subcategories_exist()

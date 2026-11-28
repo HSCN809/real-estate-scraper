@@ -1,16 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
-
-SUPPORTED_SCRAPING_METHODS = (
-    "selenium",
-    "scrapling_stealth_session",
-    "scrapling_fetcher_session",
-    "scrapling_dynamic_session",
-    "scrapling_spider_fetcher_session",
-    "scrapling_spider_dynamic_session",
-    "scrapling_spider_stealth_session",
-)
+from pydantic import BaseModel, Field
 
 
 class ScrapeRequest(BaseModel):
@@ -22,15 +12,6 @@ class ScrapeRequest(BaseModel):
     districts: dict[str, list[str]] | None = None
     max_pages: int | None = None
     max_listings: int | None = None
-    scraping_method: str = "selenium"
-    proxy_enabled: bool = False
-
-    @field_validator("scraping_method")
-    @classmethod
-    def validate_scraping_method(cls, value: str) -> str:
-        if value not in SUPPORTED_SCRAPING_METHODS:
-            raise ValueError(f"Unsupported scraping_method: {value}")
-        return value
 
 
 class ScrapeStartResponse(BaseModel):
