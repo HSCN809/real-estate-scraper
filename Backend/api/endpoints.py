@@ -507,6 +507,11 @@ def get_results_overview(
     )
 
 
+# /results ile aynı sınırlar: sınırsız limit DB ve RAM'i şişirir, 0 bölme hatası verir.
+PageParam = Annotated[int, Query(ge=1, le=1_000_000_000)]
+LimitParam = Annotated[int, Query(ge=1, le=100)]
+
+
 @router.get("/listings/preview")
 def get_listings_preview(
     platform: str | None = None,
@@ -514,7 +519,7 @@ def get_listings_preview(
     ilan_tipi: str | None = None,
     city: str | None = None,
     district: str | None = None,
-    limit: int = 20,
+    limit: LimitParam = 20,
     db: Session = Depends(get_db),
 ):
     """Veritabanindan filtrelenmis ilanlarin onizlemesini dondur."""
@@ -552,8 +557,8 @@ def get_listings(
     district: str | None = None,
     min_price: float | None = None,
     max_price: float | None = None,
-    page: int = 1,
-    limit: int = 50,
+    page: PageParam = 1,
+    limit: LimitParam = 50,
     db: Session = Depends(get_db),
 ):
     """Veritabanından ilanları listele (filtre ve pagination destekli)"""
@@ -593,8 +598,8 @@ def get_listing(listing_id: int, db: Session = Depends(get_db)):
 def get_scrape_sessions(
     platform: str | None = None,
     status: str | None = None,
-    page: int = 1,
-    limit: int = 20,
+    page: PageParam = 1,
+    limit: LimitParam = 20,
     db: Session = Depends(get_db),
 ):
     """Tarama oturumlarını listele"""

@@ -22,7 +22,7 @@ python-dotenv>=1.2.2,<2
 cryptography>=50.0.0,<51
 certifi>=2024.2.2
 packaging==23.2
-setuptools>=83.0.0,<84
+setuptools>=84.1.0,<85
 
 # Scraping Frameworks
 # Scrapling - Modern web scraping library

@@ -86,6 +86,16 @@ def test_listings_batch_load_locations(listing_api, path, items_key, cities):
     assert len(selects) <= 3
 
 
+@pytest.mark.parametrize(
+    "query",
+    ["/listings?limit=0", "/listings?limit=101", "/listings?page=0",
+     "/listings/preview?limit=101", "/sessions?limit=101", "/sessions?page=-1"],
+)
+def test_list_endpoints_reject_out_of_range_pagination(listing_api, query):
+    client, _ = listing_api
+    assert client.get(f"/api/v1{query}").status_code == 422
+
+
 def test_excel_export_allows_concurrent_health_request(listing_api, monkeypatch):
     client, selects = listing_api
     writing = Event()
@@ -101,12 +111,14 @@ def test_excel_export_allows_concurrent_health_request(listing_api, monkeypatch)
     with ThreadPoolExecutor(max_workers=2) as executor:
         export = executor.submit(client.post, "/api/v1/export/excel")
         try:
-            assert writing.wait(10)
+            assert writing.wait(30)
             health = executor.submit(client.get, "/health")
-            assert health.result(timeout=2).status_code == 200
+            # pause_writer release'i 10 sn bekler; health bundan önce dönmeli.
+            assert health.result(timeout=5).status_code == 200
         finally:
             release.set()
-        response = export.result(timeout=10)
+        # Export iki ayrı process başlatıp api.endpoints'i import eder; yüklü makinede yavaş.
+        response = export.result(timeout=60)
 
     assert response.status_code == 200
     assert response.headers["content-disposition"].startswith("attachment;")

@@ -5,10 +5,12 @@ FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de
 ARG APP_UID=10001
 ARG APP_GID=10001
 
-# Playwright/Patchright Chromium için sistem kütüphaneleri (Debian Bookworm uyumlu)
+# Playwright/Patchright Chromium için sistem kütüphaneleri (Debian Bookworm uyumlu).
+# upgrade: digest'e sabit base image'daki paketler Debian güvenlik yamalarını almaz.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && apt-get install -y --no-install-recommends \
+    apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
     procps \
     libxi6 \
     libnss3 \
@@ -44,10 +46,11 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # Çalışma dizini
 WORKDIR /app
 
-# Python bağımlılıkları (cache ile)
+# Python bağımlılıkları (cache ile). pip 26.3: 26.2.x'in gömülü msgpack/urllib3 CVE'leri.
 COPY requirements.lock .
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --no-cache-dir --require-hashes -r requirements.lock
+    pip install --no-cache-dir pip==26.3 \
+    && pip install --no-cache-dir --require-hashes -r requirements.lock
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN mkdir -p /ms-playwright \

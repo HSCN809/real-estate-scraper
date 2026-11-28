@@ -1,0 +1,26 @@
+# api ve worker build context'i repo kökü. Allowlist: Dockerfile'ların COPY ettiği
+# dosyalar dışında hiçbir şey (.env, .git, Frontend, venv) context'e girmez.
+*
+!Backend/
+!requirements.lock
+!requirements-api.lock
+
+# Backend/ içinde image'a girmemesi gerekenler
+Backend/**/__pycache__/
+Backend/**/*.py[cod]
+Backend/**/.pytest_cache/
+Backend/.coverage
+Backend/htmlcov/
+Backend/**/.env
+Backend/**/.env.local
+Backend/**/logs/
+Backend/**/*.log
+Backend/**/outputs/
+Backend/**/*.xlsx
+Backend/**/*.csv
+Backend/database/*.db
+Backend/tests/
+Backend/go/
+Backend/**/*.tmp
+Backend/**/*.bak
+Backend/.dockerignore

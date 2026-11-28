@@ -7,9 +7,16 @@ ARG APP_GID=10001
 
 WORKDIR /app
 
+# Digest'e sabit base image'daki paketler Debian güvenlik yamalarını almaz.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && apt-get upgrade -y --no-install-recommends
+
 COPY requirements-api.lock .
+# pip 26.3: 26.2.x'in gömülü msgpack/urllib3 CVE'leri.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --no-cache-dir --require-hashes -r requirements-api.lock
+    pip install --no-cache-dir pip==26.3 \
+    && pip install --no-cache-dir --require-hashes -r requirements-api.lock
 
 COPY Backend/ .
 
