@@ -1,6 +1,6 @@
 # Real Estate Scraper
 
-> 🌍 **Modular real-estate listing scraper for Turkish property portals (EmlakJet, HepsiEmlak) built on Scrapling, with a Next.js dashboard.**
+> 🌍 **Modular real-estate listing scraper for Turkish property portals (EmlakJet, HepsiEmlak) with FastAPI, Celery, PostgreSQL/SQLite, Valkey, Next.js 16, and an optional Go uTLS proxy.**
 >
 > _(Details in Turkish below.)_
 
@@ -29,71 +29,129 @@ ThorData is SOC2, GDPR, and CCPA compliant, trusted by 4,000+ enterprises for se
 
 ## 📁 Proje Yapısı
 
-```
+```text
 real-estate-scraper/
-├── Backend/                 # Web scraping modülleri
-│   ├── core/               # Temel bileşenler
-│   ├── scrapers/           # Platform-spesifik scraperlar
-│   ├── utils/              # Yardımcı araçlar
-│   └── main.py             # Ana giriş noktası
-└── Frontend/               # Next.js frontend
+├── Backend/
+│   ├── alembic/             # Veritabanı şema migration'ları
+│   ├── api/                 # FastAPI endpoint'leri (/api/v1)
+│   ├── auth/                # Argon2id + JWT (access/refresh/jti) + CSRF
+│   ├── core/                # Konfigürasyon, driver ve görev durumu deposu
+│   ├── database/            # SQLAlchemy modelleri, CRUD ve sonuç sorguları
+│   ├── go/                  # Opsiyonel Go uTLS proxy servisi
+│   ├── scrapers/            # EmlakJet ve HepsiEmlak scraper modülleri
+│   ├── tasks/               # Celery scraping görevleri
+│   ├── tests/               # Pytest birim ve entegrasyon testleri
+│   └── main.py              # FastAPI uygulama giriş noktası
+├── Frontend/                # Next.js 16 + React 19 + Tailwind CSS v4 arayüzü
+├── docker-compose.yml       # Tüm servis orkestrasyonu
+├── requirements-api.txt     # API bağımlılıkları
+├── requirements.txt         # Worker ve scraper bağımlılıkları
+└── LICENSE                  # MIT Lisansı
 ```
 
 ---
 
-## 🔧 Backend
+## 🚀 Kurulum ve Çalıştırma
 
-Türkiye'deki emlak sitelerinden veri çekmek için geliştirilmiş modüler scraping sistemi.
+### 1. Ortam Değişkenleri
 
-### Desteklenen Platformlar
+Örnek dosyadan `.env` oluşturun ve özellikle güvenlik anahtarlarını güncelleyin:
 
-| Platform | Durum | Kategoriler |
-|----------|-------|-------------|
-| EmlakJet | ✅ Aktif | Konut, Arsa, İşyeri, Turistik Tesis |
-| HepsiEmlak | ✅ Aktif | Konut, Arsa, İşyeri, Devremülk, Turistik İşletme |
-| Sahibinden | 🔜 Planlanıyor | - |
+```bash
+cp .env.example .env
+```
 
-### Kurulum
+Önemli değişkenler:
+- `JWT_SECRET_KEY`: En az 32 karakterli rastgele gizli anahtar (`HS256`/`HS384`/`HS512`)
+- `JWT_ALGORITHM`: Varsayılan `HS256`
+- `ACCESS_TOKEN_EXPIRE_MINUTES`: Varsayılan `30`
+- `REFRESH_TOKEN_EXPIRE_DAYS`: Varsayılan `7`
+- `COOKIE_SAMESITE`: Varsayılan `lax`
+- `POSTGRES_PASSWORD`, `FLOWER_BASIC_AUTH`, `PROXY_API_KEY`
+
+### 2. Docker Compose ile Çalıştırma (Önerilen)
+
+Geliştirme ortamı (`real-estate-db`, `real-estate-redis` / Valkey 8.1, `real-estate-api`, `real-estate-worker`, `real-estate-flower`, `real-estate-frontend`):
+
+```bash
+docker compose --profile dev up --build
+```
+
+Üretim benzeri standalone Next.js profili için:
+
+```bash
+docker compose --profile prod up --build
+```
+
+Varsayılan servis portları (`127.0.0.1` üzerine bağlıdır):
+- Frontend: `http://localhost:3000`
+- FastAPI API & Docs: `http://localhost:8000` (`/docs`, `/health`)
+- Flower: `http://localhost:5555`
+
+### 3. Yerel Geliştirme
+
+**Backend (API + Worker):**
+
+```bash
+pip install -r requirements-api.txt
+# Tam scraper/worker bağımlılıkları için: pip install -r requirements.txt
+
+cd Backend
+alembic upgrade head
+uvicorn main:app --reload --port 8000
+```
+
+**Frontend:**
+
+```bash
+cd Frontend
+npm install
+npm run dev
+```
+
+---
+
+## 🗄️ Veritabanı Migration (Alembic)
 
 ```bash
 cd Backend
-pip install -r ../requirements.txt
+alembic upgrade head        # Şemayı en güncel sürüme taşır
+alembic current             # Mevcut revizyonu gösterir
+alembic downgrade -1        # Son migration'ı geri alır
 ```
 
-### Kullanım
+---
+
+## 🧪 Testler ve Doğrulama
+
+**Backend:**
 
 ```bash
-python main.py
+cd Backend
+pytest -q tests --ignore=tests/test_live_scrape.py --ignore=tests/test_live_smoke.py --ignore=tests/test_live_method_smoke.py
+ruff check .
+mypy
 ```
 
-**Akış:**
-1. Platform seçin (EmlakJet / HepsiEmlak)
-2. Kategori seçin (Konut, Arsa, vb.)
-3. İl seçin (çoklu seçim: `1,3,5` veya `1-5`)
-4. Her il için ilçe/mahalle belirleyin
-5. Sayfa sayısını girin → Scraping başlar
+**Frontend:**
 
-### Özellikler
-
-- 🏙️ **Hiyerarşik Lokasyon:** İl → İlçe → Mahalle seçimi
-- 📊 **4 Sütunlu Görünüm:** Şehirler 4 sütunda listelenir
-- 💾 **Otomatik Kayıt:** `Outputs/{Platform}/{Kategori}/` klasörüne Excel olarak kaydedilir
-- ⏹️ **Ctrl+C Desteği:** İptal edilse bile mevcut veriler kaydedilir
-- 🔢 **İlan Sayısı:** Her il için toplam ilan sayısı gösterilir
-
-### Çıktı Yapısı
-
+```bash
+cd Frontend
+npm run test
+npx tsc --noEmit
+npm run lint
+npm run build
 ```
-Outputs/
-├── EmlakJet Output/
-│   ├── konut/
-│   └── arsa/
-└── HepsiEmlak Output/
-    └── konut/
+
+**Go Proxy:**
+
+```bash
+cd Backend/go
+go test -count=1 -short ./...
 ```
 
 ---
 
 ## 📝 Lisans
 
-MIT License
+[MIT License](./LICENSE)

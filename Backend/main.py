@@ -1,5 +1,6 @@
 """Emlak Kazıyıcı - Backend API, FastAPI uygulama tanımı"""
 
+import hmac
 import logging
 import os
 import sys
@@ -10,16 +11,18 @@ from contextlib import asynccontextmanager
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from api.endpoints import router as api_router
-from auth.router import router as auth_router
+from auth.router import COOKIE_NAME, CSRF_COOKIE_NAME, REFRESH_COOKIE_NAME, router as auth_router
+from auth.security import validate_jwt_config
 from core.task_status import get_redis_client
 from database import crud
 
 # Veritabani baslatma
 from database.connection import DATABASE_URL, SessionLocal, engine
 from database.models import Base
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 # Loglama ayarla
@@ -53,6 +56,7 @@ def init_database(max_retries=5, retry_delay=3):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Baslatma
+    validate_jwt_config()
     init_database()
     db = SessionLocal()
     try:
@@ -85,6 +89,36 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+_CSRF_MUTATION_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_CSRF_EXEMPT_PATHS = frozenset({"/api/v1/auth/login", "/api/v1/auth/register"})
+
+
+@app.middleware("http")
+async def double_submit_csrf_middleware(request: Request, call_next):
+    """Cookie tabanlı mutasyon isteklerinde double-submit CSRF doğrulaması."""
+    if (
+        request.method in _CSRF_MUTATION_METHODS
+        and request.url.path.startswith("/api/v1/")
+        and request.url.path not in _CSRF_EXEMPT_PATHS
+    ):
+        has_auth_cookie = bool(
+            request.cookies.get(COOKIE_NAME)
+            or request.cookies.get(REFRESH_COOKIE_NAME)
+        )
+        if has_auth_cookie:
+            csrf_cookie = request.cookies.get(CSRF_COOKIE_NAME, "")
+            csrf_header = request.headers.get("X-CSRF-Token", "")
+            if (
+                not csrf_cookie
+                or not csrf_header
+                or not hmac.compare_digest(csrf_cookie, csrf_header)
+            ):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Geçersiz veya eksik CSRF token"},
+                )
+    return await call_next(request)
 
 app.include_router(api_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")

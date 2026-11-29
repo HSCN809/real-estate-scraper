@@ -5,8 +5,7 @@ import type {
     ChangePasswordData,
     UpdateProfileData
 } from '@/types/auth';
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+import { API_BASE_URL, apiFetch } from './http';
 
 class AuthError extends Error {
     status: number;
@@ -40,10 +39,9 @@ export function extractErrorMessage(error: unknown, fallback: string): string {
 }
 
 export async function login(credentials: LoginCredentials): Promise<User> {
-    const response = await fetch(`${API_BASE_URL}/auth/login`, {
+    const response = await apiFetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify(credentials),
     });
 
@@ -56,10 +54,9 @@ export async function login(credentials: LoginCredentials): Promise<User> {
 }
 
 export async function register(data: RegisterData): Promise<User> {
-    const response = await fetch(`${API_BASE_URL}/auth/register`, {
+    const response = await apiFetch(`${API_BASE_URL}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify(data),
     });
 
@@ -72,9 +69,7 @@ export async function register(data: RegisterData): Promise<User> {
 }
 
 export async function getCurrentUser(): Promise<User> {
-    const response = await fetch(`${API_BASE_URL}/auth/me`, {
-        credentials: 'include',
-    });
+    const response = await apiFetch(`${API_BASE_URL}/auth/me`);
 
     if (!response.ok) {
         throw new AuthError('Kullanıcı bilgisi alınamadı', response.status);
@@ -84,10 +79,9 @@ export async function getCurrentUser(): Promise<User> {
 }
 
 export async function updateProfile(data: UpdateProfileData): Promise<User> {
-    const response = await fetch(`${API_BASE_URL}/auth/me`, {
+    const response = await apiFetch(`${API_BASE_URL}/auth/me`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify(data),
     });
 
@@ -100,10 +94,9 @@ export async function updateProfile(data: UpdateProfileData): Promise<User> {
 }
 
 export async function changePassword(data: ChangePasswordData): Promise<void> {
-    const response = await fetch(`${API_BASE_URL}/auth/change-password`, {
+    const response = await apiFetch(`${API_BASE_URL}/auth/change-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify(data),
     });
 
@@ -114,8 +107,7 @@ export async function changePassword(data: ChangePasswordData): Promise<void> {
 }
 
 export async function logout(): Promise<void> {
-    await fetch(`${API_BASE_URL}/auth/logout`, {
+    await apiFetch(`${API_BASE_URL}/auth/logout`, {
         method: 'POST',
-        credentials: 'include',
     });
 }

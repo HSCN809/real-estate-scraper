@@ -652,6 +652,7 @@ def _get_excel_rows(
         district=district,
         page=1,
         limit=10000,
+        include_total=False,
     )
 
     if not listings:

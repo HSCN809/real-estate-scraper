@@ -129,3 +129,4 @@ def test_excel_export_allows_concurrent_health_request(listing_api, monkeypatch)
         workbook.close()
     assert {row[headers.index("İl")] for row in rows} == {"Ankara", "Bursa", None}
     assert len(selects) <= 3
+    assert not any("count(" in stmt.lower() for stmt in selects)

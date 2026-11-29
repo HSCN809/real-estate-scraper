@@ -29,6 +29,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
 import { API_BASE_URL, exportToExcel } from '@/lib/api';
+import { apiFetch } from '@/lib/http';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePriceSummary, useResults, useResultsFilters, useResultsOverview } from '@/lib/api-hooks';
 import { ScrapeResult } from '@/types';
@@ -141,9 +142,8 @@ export default function ResultsPage() {
     const clearResults = async () => {
         try {
             setClearing(true);
-            const res = await fetch(`${API_BASE_URL}/clear-results`, {
+            const res = await apiFetch(`${API_BASE_URL}/clear-results`, {
                 method: 'DELETE',
-                credentials: 'include',
             });
             const payload = await res.json().catch(() => ({} as ClearResultsResponse));
             if (!res.ok || payload?.status === 'error') {
@@ -174,9 +174,8 @@ export default function ResultsPage() {
             if (result.district) params.append('district', result.district);
             if (result.subtype) params.append('alt_kategori', result.subtype);
 
-            const res = await fetch(`${API_BASE_URL}/listings/group?${params}`, {
+            const res = await apiFetch(`${API_BASE_URL}/listings/group?${params}`, {
                 method: 'DELETE',
-                credentials: 'include',
             });
             if (res.ok) await fetchResults();
         } catch (err) {
@@ -210,7 +209,7 @@ export default function ResultsPage() {
             if (result.district) params.append('district', result.district);
             params.append('limit', '20');
 
-            const res = await fetch(`${API_BASE_URL}/listings/preview?${params}`, { credentials: 'include' });
+            const res = await apiFetch(`${API_BASE_URL}/listings/preview?${params}`);
             const data = await res.json();
             setPreviewData(data);
         } catch (err) {

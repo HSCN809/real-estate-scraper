@@ -553,6 +553,7 @@ def get_listings(
     max_price: float | None = None,
     page: int = 1,
     limit: int = 50,
+    include_total: bool = True,
 ) -> tuple[list[Listing], int]:
     """Filtreleme ve sayfalama ile ilanları getir"""
     query = db.query(Listing)
@@ -577,9 +578,6 @@ def get_listings(
     if max_price is not None:
         query = query.filter(Listing.fiyat <= max_price)
 
-    # Toplam sayıyı al
-    total = query.count()
-
     # Sayfalama
     offset = (page - 1) * limit
     listings = (
@@ -590,6 +588,7 @@ def get_listings(
         .all()
     )
 
+    total = query.count() if include_total else len(listings)
     return (listings, total)
 
 

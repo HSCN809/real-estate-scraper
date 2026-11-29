@@ -17,7 +17,6 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const USER_KEY = 'auth_user';
 const PUBLIC_ROUTES = new Set(['/login', '/register', '/homepage']);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -28,13 +27,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const verifiedSessionRef = useRef(false);
 
     const saveUser = useCallback((nextUser: User) => {
-        sessionStorage.setItem(USER_KEY, JSON.stringify(nextUser));
         verifiedSessionRef.current = true;
         setUser(nextUser);
     }, []);
 
     const clearAuth = useCallback(() => {
-        sessionStorage.removeItem(USER_KEY);
         verifiedSessionRef.current = false;
         setUser(null);
     }, []);
@@ -48,35 +45,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 return;
             }
 
-            const storedUser = sessionStorage.getItem(USER_KEY);
-            const isPublic = PUBLIC_ROUTES.has(pathname);
-
-            // Anonim public sayfa açılışında gereksiz /auth/me isteğini atla
-            if (isPublic && !storedUser) {
+            if (PUBLIC_ROUTES.has(pathname)) {
                 setIsLoading(false);
                 return;
             }
 
-            // 1. Katman: sessionStorage'dan hızlı geri yükleme
-            if (storedUser) {
-                try {
-                    const parsedUser = JSON.parse(storedUser);
-                    setUser(parsedUser);
-                } catch {
-                    clearAuth();
-                    setIsLoading(false);
-                    return;
-                }
-            }
-
-            // 2. Katman: Backend ile doğrulama (cookie otomatik gönderilir)
+            // Backend ile doğrulama (httpOnly cookie + refresh otomatik yönetilir)
             try {
                 const freshUser = await authApi.getCurrentUser();
                 if (!cancelled) {
                     saveUser(freshUser);
                 }
             } catch {
-                // Cookie geçersiz veya yok
                 if (!cancelled) {
                     clearAuth();
                 }
@@ -117,7 +97,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const updateUser = (updatedUser: User) => {
         setUser(updatedUser);
-        sessionStorage.setItem(USER_KEY, JSON.stringify(updatedUser));
     };
 
     return (

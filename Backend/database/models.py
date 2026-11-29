@@ -102,6 +102,8 @@ class Listing(Base):
         "PriceHistory",
         back_populates="listing",
         order_by="desc(PriceHistory.changed_at)",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
     __table_args__ = (
@@ -216,7 +218,9 @@ class PriceHistory(Base):
     __tablename__ = "price_history"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    listing_id = Column(Integer, ForeignKey("listings.id"), nullable=False)
+    listing_id = Column(
+        Integer, ForeignKey("listings.id", ondelete="CASCADE"), nullable=False
+    )
 
     old_price = Column(Float, nullable=False)
     new_price = Column(Float, nullable=False)

@@ -12,7 +12,7 @@ from database.models import User
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from .security import decode_token, password_stamp
+from .security import decode_token, is_jti_revoked, password_stamp
 
 COOKIE_NAME = "session_token"
 _USER_CACHE_TTL_SECONDS = 15.0
@@ -72,6 +72,12 @@ def _resolve_user(request: Request, db: Session, *, required: bool) -> Any:
 
     payload = decode_token(token)
     if payload is None or payload.get("type") != "access":
+        if required:
+            raise credentials_exception
+        return None
+
+    jti = payload.get("jti")
+    if jti and is_jti_revoked(str(jti)):
         if required:
             raise credentials_exception
         return None
@@ -145,7 +151,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> Any:
     return _resolve_user(request, db, required=True)
 
 
-async def get_current_active_admin(
+def get_current_active_admin(
     current_user: Any = Depends(get_current_user),
 ) -> Any:
     """Kullanıcının yönetici olduğunu doğrula"""
@@ -156,7 +162,7 @@ async def get_current_active_admin(
     return current_user
 
 
-async def get_optional_user(
+def get_optional_user(
     request: Request, db: Session = Depends(get_db)
 ) -> Any | None:
     """Opsiyonel kimlik doğrulama - geçerli cookie yoksa None döner"""

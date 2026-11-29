@@ -1,14 +1,15 @@
 // Emlak Scraper Backend API istemcisi
 
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+import { API_BASE_URL, apiFetch } from './http';
+
+export { API_BASE_URL };
 
 import type { ScrapeRequest, ScrapeStartResponse, Platform, PriceSummary, ResultsFacets, ResultsFilters, ResultsOverview, ResultsPageParams, ResultsPageResponse } from '@/types';
 
 export async function startScrape(platform: Platform, data: ScrapeRequest): Promise<ScrapeStartResponse> {
-    const response = await fetch(`${API_BASE_URL}/scrape/${platform}`, {
+    const response = await apiFetch(`${API_BASE_URL}/scrape/${platform}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify(data),
     });
 
@@ -36,9 +37,7 @@ export async function healthCheck(): Promise<boolean> {
 
 
 export async function getStats() {
-    const response = await fetch(`${API_BASE_URL}/stats`, {
-        credentials: 'include',
-    });
+    const response = await apiFetch(`${API_BASE_URL}/stats`);
     if (!response.ok) {
         throw new Error('İstatistikler alınamadı');
     }
@@ -55,8 +54,7 @@ async function getResultsData<T>(path: string, params: ResultsPageParams, signal
         }
     }
     const url = `${API_BASE_URL}${path}`;
-    const response = await fetch(query.size ? `${url}?${query}` : url, {
-        credentials: 'include',
+    const response = await apiFetch(query.size ? `${url}?${query}` : url, {
         signal,
     });
     if (!response.ok) {
@@ -99,9 +97,7 @@ export interface CategoriesResponse {
 }
 
 export async function getCategories(): Promise<CategoriesResponse> {
-    const response = await fetch(`${API_BASE_URL}/config/categories`, {
-        credentials: 'include',
-    });
+    const response = await apiFetch(`${API_BASE_URL}/config/categories`);
     if (!response.ok) {
         throw new Error('Kategoriler alınamadı');
     }
@@ -122,9 +118,7 @@ export interface SubtypesResponse {
 }
 
 export async function getSubtypes(listingType: string, category: string, platform: string = 'hepsiemlak'): Promise<SubtypesResponse> {
-    const response = await fetch(`${API_BASE_URL}/config/subtypes?listing_type=${listingType}&category=${category}&platform=${platform}`, {
-        credentials: 'include',
-    });
+    const response = await apiFetch(`${API_BASE_URL}/config/subtypes?listing_type=${listingType}&category=${category}&platform=${platform}`);
     if (!response.ok) {
         throw new Error('Alt kategoriler alınamadı');
     }
@@ -158,9 +152,7 @@ export async function getListings(params: {
     if (params.page) searchParams.set('page', params.page.toString());
     if (params.limit) searchParams.set('limit', params.limit.toString());
 
-    const response = await fetch(`${API_BASE_URL}/listings?${searchParams}`, {
-        credentials: 'include',
-    });
+    const response = await apiFetch(`${API_BASE_URL}/listings?${searchParams}`);
     if (!response.ok) {
         throw new Error('İlanlar alınamadı');
     }
@@ -182,9 +174,8 @@ export async function exportToExcel(params: {
     if (params.city) searchParams.set('city', params.city);
     if (params.district) searchParams.set('district', params.district);
 
-    const response = await fetch(`${API_BASE_URL}/export/excel?${searchParams}`, {
+    const response = await apiFetch(`${API_BASE_URL}/export/excel?${searchParams}`, {
         method: 'POST',
-        credentials: 'include',
     });
 
     if (!response.ok) {
@@ -197,9 +188,7 @@ export async function exportToExcel(params: {
 
 // Veritabanından şehirler ve ilçeler
 export async function getCities(): Promise<{ cities: string[] }> {
-    const response = await fetch(`${API_BASE_URL}/cities`, {
-        credentials: 'include',
-    });
+    const response = await apiFetch(`${API_BASE_URL}/cities`);
     if (!response.ok) {
         throw new Error('Şehirler alınamadı');
     }
@@ -207,9 +196,7 @@ export async function getCities(): Promise<{ cities: string[] }> {
 }
 
 export async function getDistricts(city: string): Promise<{ city: string; districts: string[] }> {
-    const response = await fetch(`${API_BASE_URL}/cities/${city}/districts`, {
-        credentials: 'include',
-    });
+    const response = await apiFetch(`${API_BASE_URL}/cities/${city}/districts`);
     if (!response.ok) {
         throw new Error('İlçeler alınamadı');
     }
@@ -229,9 +216,7 @@ export interface DistrictIndex {
 }
 
 export async function getDistrictsIndex(): Promise<DistrictIndex> {
-    const response = await fetch(`${API_BASE_URL}/districts/index`, {
-        credentials: 'include',
-    });
+    const response = await apiFetch(`${API_BASE_URL}/districts/index`);
     if (!response.ok) {
         throw new Error('İlçe index alınamadı');
     }
@@ -239,9 +224,7 @@ export async function getDistrictsIndex(): Promise<DistrictIndex> {
 }
 
 export async function getDistrictGeoJSON(provinceName: string): Promise<GeoJSON.FeatureCollection> {
-    const response = await fetch(`${API_BASE_URL}/districts/${encodeURIComponent(provinceName)}`, {
-        credentials: 'include',
-    });
+    const response = await apiFetch(`${API_BASE_URL}/districts/${encodeURIComponent(provinceName)}`);
     if (!response.ok) {
         throw new Error(`${provinceName} ilçe verisi alınamadı`);
     }
@@ -280,9 +263,7 @@ export class TaskRequestError extends Error {
 }
 
 export async function getTaskStatus(taskId: string): Promise<TaskStatus> {
-    const response = await fetch(`${API_BASE_URL}/tasks/${taskId}`, {
-        credentials: 'include',
-    });
+    const response = await apiFetch(`${API_BASE_URL}/tasks/${taskId}`);
     if (!response.ok) {
         throw new TaskRequestError('Task durumu alınamadı', response.status);
     }
@@ -291,9 +272,7 @@ export async function getTaskStatus(taskId: string): Promise<TaskStatus> {
 
 
 export async function getActiveTasks(): Promise<{ active_tasks: TaskStatus[]; count: number }> {
-    const response = await fetch(`${API_BASE_URL}/tasks/active`, {
-        credentials: 'include',
-    });
+    const response = await apiFetch(`${API_BASE_URL}/tasks/active`);
     if (!response.ok) {
         throw new Error('Aktif tasklar alınamadı');
     }
@@ -301,9 +280,8 @@ export async function getActiveTasks(): Promise<{ active_tasks: TaskStatus[]; co
 }
 
 export async function cancelTask(taskId: string): Promise<TaskStatus> {
-    const response = await fetch(`${API_BASE_URL}/tasks/${taskId}/cancel`, {
+    const response = await apiFetch(`${API_BASE_URL}/tasks/${taskId}/cancel`, {
         method: 'POST',
-        credentials: 'include',
     });
     if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));

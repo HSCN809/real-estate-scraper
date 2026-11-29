@@ -2,8 +2,20 @@
 
 import os
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
+
+
+def enable_sqlite_foreign_keys(target_engine) -> None:
+    """Enable SQLite foreign key constraints for every new DB-API connection."""
+    if target_engine.dialect.name != "sqlite":
+        return
+
+    @event.listens_for(target_engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
 
 def normalize_database_url(url: str) -> str:
     """Normalize PostgreSQL URLs to use the psycopg v3 SQLAlchemy dialect."""
@@ -38,6 +50,7 @@ else:
     engine = create_engine(
         DATABASE_URL, connect_args={"check_same_thread": False}, echo=False
     )
+    enable_sqlite_foreign_keys(engine)
 
 # Oturum fabrikası
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
