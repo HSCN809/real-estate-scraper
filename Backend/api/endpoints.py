@@ -685,10 +685,10 @@ def _get_excel_rows(
 
 
 def _build_excel_workbook(rows: list[dict[str, Any]]) -> bytes:
-    import pandas as pd
+    from utils.data_exporter import write_excel_rows
 
     buffer = io.BytesIO()
-    pd.DataFrame(rows).to_excel(buffer, index=False, engine="openpyxl")
+    write_excel_rows(rows, buffer)
     return buffer.getvalue()
 
 

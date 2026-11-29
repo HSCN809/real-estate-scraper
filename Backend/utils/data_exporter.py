@@ -1,20 +1,56 @@
 """JSON, CSV ve Excel formatları için veri dışa aktarma araçları"""
 
+from datetime import date, datetime, time
+from decimal import Decimal
+import json
 import os
-from typing import Any
+from typing import Any, BinaryIO
 
-from .timezone import now_istanbul
-
-try:
-    import pandas as pd
-
-    HAS_PANDAS = True
-except ImportError:
-    HAS_PANDAS = False
+from openpyxl import Workbook
 
 from .logger import get_logger
+from .timezone import now_istanbul
 
 logger = get_logger(__name__)
+
+
+def _normalize_cell(value: Any) -> Any:
+    """openpyxl hücre uyumluluğu için değerleri normalize eder."""
+    if value is None or isinstance(value, (bool, int, float, str, Decimal)):
+        return value
+    if isinstance(value, (datetime, date, time)):
+        if getattr(value, "tzinfo", None) is not None:
+            return value.isoformat()
+        return value
+    if isinstance(value, (dict, list, tuple)):
+        return json.dumps(value, ensure_ascii=False, default=str)
+    return str(value)
+
+
+def write_excel_rows(
+    rows: list[dict[str, Any]],
+    target: str | os.PathLike[str] | BinaryIO,
+    sheet_name: str = "Sheet1",
+) -> None:
+    """Satır listesini openpyxl write_only çalışma kitabına yazar."""
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet(title=sheet_name)
+
+    if rows:
+        columns: list[str] = []
+        seen: set[str] = set()
+        for row in rows:
+            for key in row:
+                if key not in seen:
+                    seen.add(key)
+                    columns.append(key)
+
+        ws.append(columns)
+        for row in rows:
+            ws.append([_normalize_cell(row.get(col)) for col in columns])
+
+    wb.save(target)
+    wb.close()
 
 
 class DataExporter:
@@ -82,10 +118,6 @@ class DataExporter:
         sheet_name: str = "Data",
     ) -> str:
         """Verileri Excel dosyasına kaydeder ve dosya yolunu döndürür."""
-        if not HAS_PANDAS:
-            logger.error("pandas not installed, cannot save Excel")
-            raise ImportError("pandas is required for Excel export")
-
         if not data:
             logger.warning("No data to save to Excel")
             return ""
@@ -93,8 +125,7 @@ class DataExporter:
         filepath = self._generate_filename(prefix, "xlsx", timestamp, subfolder)
 
         try:
-            df = pd.DataFrame(data)
-            df.to_excel(filepath, index=False, sheet_name=sheet_name, engine="openpyxl")
+            write_excel_rows(data, filepath, sheet_name=sheet_name)
 
             logger.info(f"✅ Excel saved: {filepath} ({len(data)} records)")
             return filepath

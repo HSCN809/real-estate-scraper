@@ -22,6 +22,7 @@ from api import endpoints
 from auth.dependencies import get_current_user
 from database.connection import get_db
 from database.models import Base, Listing, Location
+from utils.data_exporter import DataExporter
 
 
 @pytest.fixture
@@ -129,4 +130,106 @@ def test_excel_export_allows_concurrent_health_request(listing_api, monkeypatch)
         workbook.close()
     assert {row[headers.index("İl")] for row in rows} == {"Ankara", "Bursa", None}
     assert len(selects) <= 3
+    assert not any("count(" in stmt.lower() for stmt in selects)
+
+
+def test_build_excel_workbook_empty_rows_returns_valid_workbook():
+    content = endpoints._build_excel_workbook([])
+    workbook = load_workbook(io.BytesIO(content), read_only=True)
+    try:
+        assert list(workbook.active.values) == []
+    finally:
+        workbook.close()
+
+
+def test_data_exporter_save_excel_empty_returns_empty_string(tmp_path):
+    exporter = DataExporter(output_dir=str(tmp_path))
+    assert exporter.save_excel([]) == ""
+    assert list(tmp_path.rglob("*.xlsx")) == []
+
+
+def test_data_exporter_save_excel_dynamic_columns_and_nested_values(tmp_path):
+    exporter = DataExporter(output_dir=str(tmp_path))
+    filepath = exporter.save_excel(
+        [
+            {"Başlık": "İlan 1", "Oda": "3+1", "Etiketler": ["balkon", "asansör"]},
+            {"Başlık": "İlan 2", "Metrekare": 120, "Ek": {"kat": 2}},
+        ],
+        prefix="ilanlar",
+        timestamp=False,
+    )
+    assert os.path.exists(filepath)
+    workbook = load_workbook(filepath)
+    try:
+        headers, row1, row2 = workbook.active.iter_rows(values_only=True)
+    finally:
+        workbook.close()
+
+    assert headers == ("Başlık", "Oda", "Etiketler", "Metrekare", "Ek")
+    assert row1 == ("İlan 1", "3+1", '["balkon", "asansör"]', None, None)
+    assert row2 == ("İlan 2", None, None, 120, '{"kat": 2}')
+
+
+def test_excel_export_dynamic_details_and_nested_values():
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add_all(
+            [
+                Listing(
+                    baslik="Daire 1",
+                    platform="emlakjet",
+                    kategori="konut",
+                    ilan_tipi="satilik",
+                    details={"Oda": "2+1", "Özellikler": ["kombi", "otopark"]},
+                ),
+                Listing(
+                    baslik="Daire 2",
+                    platform="emlakjet",
+                    kategori="konut",
+                    ilan_tipi="satilik",
+                    details={"Metrekare": 95, "İletişim": {"tel": "555"}},
+                ),
+            ]
+        )
+        db.commit()
+
+    selects = []
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def record_select(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith("SELECT"):
+            selects.append(statement)
+
+    def get_test_db():
+        with Session(engine) as db:
+            yield db
+
+    app = FastAPI()
+    app.include_router(endpoints.router, prefix="/api/v1")
+    app.dependency_overrides[get_db] = get_test_db
+    app.dependency_overrides[get_current_user] = lambda: None
+
+    try:
+        with TestClient(app) as client:
+            response = client.post("/api/v1/export/excel")
+    finally:
+        engine.dispose()
+
+    assert response.status_code == 200
+    workbook = load_workbook(io.BytesIO(response.content), read_only=True)
+    try:
+        headers, *rows = workbook.active.values
+    finally:
+        workbook.close()
+
+    assert "Oda" in headers
+    assert "Özellikler" in headers
+    assert "Metrekare" in headers
+    assert "İletişim" in headers
+    by_title = {row[headers.index("Başlık")]: row for row in rows}
+    assert by_title["Daire 1"][headers.index("Özellikler")] == '["kombi", "otopark"]'
+    assert by_title["Daire 2"][headers.index("İletişim")] == '{"tel": "555"}'
     assert not any("count(" in stmt.lower() for stmt in selects)
