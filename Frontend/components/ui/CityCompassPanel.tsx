@@ -311,14 +311,14 @@ export default function CityCompassPanel({
 
     return (
         <div
-            className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-5"
+            className="fixed inset-x-0 top-16 bottom-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 lg:p-8"
             onClick={onClose}
             role="dialog"
             aria-modal="true"
             aria-label={`${cityName} piyasa istatistikleri`}
         >
             <div
-                className="w-full max-w-6xl max-h-[90vh] lg:h-[84vh] rounded-2xl bg-slate-900 border border-white/10 shadow-2xl overflow-hidden flex flex-col text-slate-100"
+                className="w-full max-w-6xl max-h-[calc(100vh-7rem)] lg:h-[min(76vh,calc(100vh-8rem))] rounded-2xl bg-slate-900 border border-white/10 shadow-2xl overflow-hidden flex flex-col text-slate-100"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Modal Top Header */}
@@ -482,32 +482,28 @@ export default function CityCompassPanel({
                                 {/* 4 KPI Grid */}
                                 <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-white/10">
                                     <div className="px-6 py-4 sm:border-b border-white/10">
-                                        <div className="text-xs text-slate-400">Toplam İlan</div>
+                                        <div className="text-xs text-slate-400">Ortalama Fiyat</div>
                                         <div className="text-2xl font-bold tabular-nums text-white mt-0.5">
-                                            {cityStats!.total_listings.toLocaleString('tr-TR')}
+                                            {formatFullTRY(stats.mean)}
                                         </div>
                                         <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
-                                            {activeDistrictCount} aktif ilçe
-                                            {districtStats[0]
-                                                ? ` · ${districtStats[0].name} %${districtStats[0].share_pct}`
-                                                : ''}
+                                            {skewPercent !== null && Math.abs(skewPercent) >= 15
+                                                ? skewPercent > 0
+                                                    ? `Medyanın +%${skewPercent} üzerinde`
+                                                    : `Medyanın %${Math.abs(skewPercent)} altında`
+                                                : 'Dengeli fiyat dağılımı'}
                                         </div>
                                     </div>
 
                                     <div className="px-6 py-4 sm:border-b border-white/10">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <span className="text-xs text-slate-400">Medyan Fiyat</span>
-                                            <span className="text-xs font-medium text-amber-400 tabular-nums">
-                                                Ort: {formatPrice(stats.mean)} ₺
-                                            </span>
-                                        </div>
+                                        <div className="text-xs text-slate-400">Medyan Fiyat</div>
                                         <div className="text-2xl font-bold tabular-nums text-sky-400 mt-0.5">
                                             {formatFullTRY(stats.median)}
                                         </div>
                                         <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
-                                            {skewPercent !== null && Math.abs(skewPercent) >= 15
-                                                ? `Uç ilanlar ortalamayı ${skewPercent > 0 ? '+' : ''}%${skewPercent} etkiliyor`
-                                                : 'Dengeli fiyat dağılımı'}
+                                            {districtStats[0]
+                                                ? `En yoğun: ${districtStats[0].name} (%${districtStats[0].share_pct})`
+                                                : 'Tipik piyasa değeri'}
                                         </div>
                                     </div>
 
