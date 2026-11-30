@@ -286,7 +286,7 @@ export default function ResultsMapInner({
     return (
         <div ref={containerRef} className="flex flex-col gap-6" onMouseMove={handleMouseMove}>
             <SpotlightCard className="p-4 md:p-8">
-                <svg viewBox={`0 0 ${width} ${height}`} className="w-full">
+                <svg viewBox={`0 0 ${width} ${height}`} className="w-full max-w-5xl mx-auto">
                     {provincePaths.map(({ dataName, normalizedName, d }, i) => {
                         const result = cityDataMap.get(normalizedName);
                         const fillColor = result ? getColorByCount(result.count || 0) : '#334155';
