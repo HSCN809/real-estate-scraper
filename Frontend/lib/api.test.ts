@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { exportToExcel, getListings, healthCheck, startScrape } from './api';
+import { exportToExcel, healthCheck, startScrape } from './api';
 
 describe('api client', () => {
   afterEach(() => {
@@ -30,20 +30,6 @@ describe('api client', () => {
     expect(fetchMock.mock.calls[0][0]).toBe(
       'http://localhost:8000/api/v1/scrape/hepsiemlak',
     );
-  });
-
-  it('getListings serializes query params', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ total: 0, page: 1, limit: 10, pages: 0, items: [] }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    await getListings({ platform: 'emlakjet', city: 'İstanbul', page: 2 });
-    const url = String(fetchMock.mock.calls[0][0]);
-    expect(url).toContain('/listings?');
-    expect(url).toContain('platform=emlakjet');
-    expect(url).toContain('page=2');
   });
 
   it('exportToExcel skips all-valued filters', async () => {

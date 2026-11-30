@@ -278,7 +278,8 @@ export default function ResultsPage() {
     const totalFiles = facets?.total_groups ?? 0;
     const totalRecords = facets?.total_listings ?? 0;
     const latestDate = facets?.last_scrape || '-';
-    const [scrapeDay, scrapeTime] = latestDate.split(' ');
+    // "30.11.2026 20:13" ise saat ayrı ve soluk gösterilir; başka biçim tek parça kalır.
+    const [, scrapeDay = latestDate, scrapeTime] = latestDate.match(/^(.+) (\d{1,2}:\d{2})$/) ?? [];
     const platforms = facets?.platforms ?? [];
     const categories = facets?.categories ?? [];
     const listingTypes = facets?.listing_types ?? [];

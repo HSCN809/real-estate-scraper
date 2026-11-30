@@ -8,12 +8,9 @@ import {
     getPriceSummary,
     getCategories,
     getSubtypes,
-    getListings,
     getTaskStatus,
     getActiveTasks,
     startScrape,
-    getCities,
-    getDistricts,
     exportToExcel,
     type TaskStatus
 } from './api';
@@ -144,45 +141,6 @@ export function useScrapeMutation() {
     });
 }
 
-
-// ==================== Listings & Location Hooks ====================
-
-export function useListings(params: {
-    platform?: string;
-    kategori?: string;
-    ilan_tipi?: string;
-    city?: string;
-    district?: string;
-    page?: number;
-    limit?: number;
-}) {
-    return useQuery({
-        queryKey: ['listings', params],
-        queryFn: () => getListings(params),
-        enabled: Object.keys(params).length > 0,
-        staleTime: 2 * 60 * 1000, // 2 minutes
-        refetchOnWindowFocus: false,
-    });
-}
-
-export function useCities() {
-    return useQuery({
-        queryKey: ['cities'],
-        queryFn: getCities,
-        staleTime: 24 * 60 * 60 * 1000, // 24 hours - cities rarely change
-        refetchOnWindowFocus: false,
-    });
-}
-
-export function useDistricts(city?: string) {
-    return useQuery({
-        queryKey: ['districts', city],
-        queryFn: () => getDistricts(city || ''),
-        enabled: !!city,
-        staleTime: 24 * 60 * 60 * 1000, // 24 hours
-        refetchOnWindowFocus: false,
-    });
-}
 
 export function useExportToExcelMutation() {
     return useMutation({
