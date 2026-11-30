@@ -90,7 +90,6 @@ export default function ResultsMapInner({
     subtypeFilter = 'all',
 }: ResultsMapProps) {
     const [selectedCityName, setSelectedCityName] = useState<string | null>(null);
-    const [isExpanded, setIsExpanded] = useState(false);
     const [hoveredCity, setHoveredCity] = useState<string | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const [geoData, setGeoData] = useState<GeoFeature[]>(() => cachedGeoFeatures || []);
@@ -118,7 +117,6 @@ export default function ResultsMapInner({
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
                 setSelectedCityName(null);
-                setIsExpanded(false);
             }
         };
         window.addEventListener('keydown', handleKeyDown);
@@ -263,98 +261,55 @@ export default function ResultsMapInner({
         );
     }, [listingTypeFilter, categoryFilter, subtypeFilter, platformFilter]);
 
-    const selectedNormalized = selectedCityName ? normalizeCity(selectedCityName) : null;
+    const selectedCityGeoFeature = useMemo<GeoJSON.Feature | null>(() => {
+        if (!selectedCityName) return null;
+        const target = normalizeCity(selectedCityName);
+        const match = geoData.find(feature => {
+            const dataName = CITY_NAME_MAP[feature.properties.name] || feature.properties.name;
+            return normalizeCity(dataName) === target;
+        });
+        if (!match) return null;
+        return {
+            type: 'Feature',
+            properties: match.properties,
+            geometry: match.geometry,
+        };
+    }, [geoData, selectedCityName]);
 
     const handleCloseCity = useCallback(() => {
         setSelectedCityName(null);
-        setIsExpanded(false);
     }, []);
 
     return (
         <div ref={containerRef} className="flex flex-col gap-6" onMouseMove={handleMouseMove}>
-            <div className={selectedCityName && !isExpanded ? 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-start' : 'flex flex-col gap-6'}>
-                {/* Harita + Lejant */}
-                {(!selectedCityName || !isExpanded) && (
-                    <div className={selectedCityName ? 'lg:col-span-5 lg:sticky lg:top-6 flex flex-col gap-4 min-w-0' : 'flex flex-col gap-6 min-w-0'}>
-                        <SpotlightCard className={selectedCityName ? 'p-4 md:p-5' : 'p-4 md:p-8 min-h-[600px]'}>
-                            <svg viewBox={`0 0 ${width} ${height}`} className="w-full">
-                                {provincePaths.map(({ dataName, normalizedName, d }, i) => {
-                                    const result = cityDataMap.get(normalizedName);
-                                    const isSelected = selectedNormalized === normalizedName;
-                                    const fillColor = isSelected
-                                        ? '#38bdf8'
-                                        : result
-                                          ? getColorByCount(result.count || 0)
-                                          : '#334155';
+            <SpotlightCard className="p-4 md:p-8 min-h-[600px]">
+                <svg viewBox={`0 0 ${width} ${height}`} className="w-full">
+                    {provincePaths.map(({ dataName, normalizedName, d }, i) => {
+                        const result = cityDataMap.get(normalizedName);
+                        const fillColor = result ? getColorByCount(result.count || 0) : '#334155';
 
-                                    return (
-                                        <motion.path
-                                            key={i}
-                                            d={d}
-                                            fill={fillColor}
-                                            stroke={isSelected ? '#f8fafc' : '#1e293b'}
-                                            strokeWidth={isSelected ? 1.4 : 0.5}
-                                            className={`${result ? 'cursor-pointer' : 'cursor-not-allowed'} transition-opacity`}
-                                            initial={{ opacity: 0.85 }}
-                                            whileHover={{ opacity: 0.72, scale: 1.015 }}
-                                            transition={{ duration: 0.15 }}
-                                            onClick={() => handleCityClick(dataName)}
-                                            onMouseEnter={() => {
-                                                const count = result?.count || 0;
-                                                setHoveredCity(`${dataName}${count > 0 ? ` (${count.toLocaleString('tr-TR')} ilan)` : ''}`);
-                                            }}
-                                            onMouseLeave={() => setHoveredCity(null)}
-                                        />
-                                    );
-                                })}
-                            </svg>
-                        </SpotlightCard>
-
-                        <GlassCard variant="default" className="p-3.5">
-                            <div className="flex justify-center gap-4 md:gap-6 text-xs sm:text-sm text-gray-400 flex-wrap">
-                                <div className="flex items-center gap-2">
-                                    <div className="w-3.5 h-3.5 rounded" style={{ backgroundColor: '#334155' }}></div>
-                                    <span>Veri Yok</span>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <div className="w-3.5 h-3.5 rounded" style={{ backgroundColor: '#6ee7b7' }}></div>
-                                    <span>1-49 İlan</span>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <div className="w-3.5 h-3.5 rounded" style={{ backgroundColor: '#10b981' }}></div>
-                                    <span>50-999 İlan</span>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <div className="w-3.5 h-3.5 rounded" style={{ backgroundColor: '#059669' }}></div>
-                                    <span>1000+ İlan</span>
-                                </div>
-                                {selectedCityName && (
-                                    <div className="flex items-center gap-2">
-                                        <div className="w-3.5 h-3.5 rounded" style={{ backgroundColor: '#38bdf8' }}></div>
-                                        <span className="text-slate-200 font-medium">Seçili</span>
-                                    </div>
-                                )}
-                            </div>
-                        </GlassCard>
-                    </div>
-                )}
-
-                {/* Harita Yanı Piyasa Pusulası */}
-                {selectedCityName && (
-                    <div className={isExpanded ? 'w-full min-w-0' : 'lg:col-span-7 min-w-0'}>
-                        <CityCompassPanel
-                            cityName={selectedCityName}
-                            cityStats={cityStats}
-                            loading={statsLoading}
-                            errorMessage={statsError}
-                            isExpanded={isExpanded}
-                            onToggleExpand={() => setIsExpanded(prev => !prev)}
-                            onClose={handleCloseCity}
-                            activeFilters={activeFilters}
-                        />
-                    </div>
-                )}
-            </div>
+                        return (
+                            <motion.path
+                                key={i}
+                                d={d}
+                                fill={fillColor}
+                                stroke="#1e293b"
+                                strokeWidth="0.5"
+                                className={`${result ? 'cursor-pointer' : 'cursor-not-allowed'} transition-opacity`}
+                                initial={{ opacity: 0.85 }}
+                                whileHover={{ opacity: 0.65, scale: 1.015 }}
+                                transition={{ duration: 0.15 }}
+                                onClick={() => handleCityClick(dataName)}
+                                onMouseEnter={() => {
+                                    const count = result?.count || 0;
+                                    setHoveredCity(`${dataName}${count > 0 ? ` (${count.toLocaleString('tr-TR')} ilan)` : ''}`);
+                                }}
+                                onMouseLeave={() => setHoveredCity(null)}
+                            />
+                        );
+                    })}
+                </svg>
+            </SpotlightCard>
 
             {hoveredCity && (
                 <motion.div
@@ -369,6 +324,39 @@ export default function ResultsMapInner({
                         {hoveredCity}
                     </div>
                 </motion.div>
+            )}
+
+            <GlassCard variant="default" className="p-4">
+                <div className="flex justify-center gap-6 md:gap-8 text-sm text-gray-400 flex-wrap">
+                    <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 rounded" style={{ backgroundColor: '#334155' }}></div>
+                        <span>Veri Yok</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 rounded" style={{ backgroundColor: '#6ee7b7' }}></div>
+                        <span>1-49 İlan</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 rounded" style={{ backgroundColor: '#10b981' }}></div>
+                        <span>50-999 İlan</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 rounded" style={{ backgroundColor: '#059669' }}></div>
+                        <span>1000+ İlan</span>
+                    </div>
+                </div>
+            </GlassCard>
+
+            {selectedCityName && (
+                <CityCompassPanel
+                    cityName={selectedCityName}
+                    cityGeoFeature={selectedCityGeoFeature}
+                    cityStats={cityStats}
+                    loading={statsLoading}
+                    errorMessage={statsError}
+                    onClose={handleCloseCity}
+                    activeFilters={activeFilters}
+                />
             )}
         </div>
     );
