@@ -9,7 +9,6 @@ import { ResultsBackground } from '@/components/ui/ResultsBackground';
 import {
     FileText,
     Download,
-    Sparkles,
     RefreshCw,
     Database,
     Search,
@@ -354,6 +353,55 @@ export default function ResultsPage() {
         setCurrentPage(1);
     };
 
+    const mapLayout = viewMode === 'map';
+    // isPending yalnızca ilk yüklemede true; Yenile'nin arka plan refetch'i isFetching ile görünür.
+    const refreshing = activeResults.isFetching || facetsQuery.isFetching;
+    const kpiCardClass = 'border rounded-2xl p-5 flex flex-col justify-between gap-2';
+    const kpiCards = [
+        <article key="listings" className={`${kpiCardClass} bg-gradient-to-br from-blue-500/20 to-blue-600/10 border-blue-500/30`}>
+            <div className="flex items-center gap-3">
+                <div className="p-2 bg-blue-500/20 rounded-lg">
+                    <Database className="w-5 h-5 text-blue-400" aria-hidden="true" />
+                </div>
+                <span className="text-gray-400 text-sm">Toplam İlan</span>
+            </div>
+            <div className="text-3xl font-bold text-white" aria-label={`Toplam ilan sayısı: ${totalRecords.toLocaleString()}`}>
+                <CountUp to={totalRecords} duration={2} separator="." />
+            </div>
+        </article>,
+        <article key="cities" className={`${kpiCardClass} bg-gradient-to-br from-emerald-500/20 to-emerald-600/10 border-emerald-500/30`}>
+            <div className="flex items-center gap-3">
+                <div className="p-2 bg-emerald-500/20 rounded-lg">
+                    <MapPin className="w-5 h-5 text-emerald-400" aria-hidden="true" />
+                </div>
+                <span className="text-gray-400 text-sm">Şehir</span>
+            </div>
+            <div className="text-3xl font-bold text-white">
+                <CountUp to={uniqueCities} duration={1.5} delay={0.2} />
+            </div>
+        </article>,
+        <article key="files" className={`${kpiCardClass} bg-gradient-to-br from-purple-500/20 to-purple-600/10 border-purple-500/30`}>
+            <div className="flex items-center gap-3">
+                <div className="p-2 bg-purple-500/20 rounded-lg">
+                    <FileText className="w-5 h-5 text-purple-400" aria-hidden="true" />
+                </div>
+                <span className="text-gray-400 text-sm">Dosya</span>
+            </div>
+            <div className="text-3xl font-bold text-white">
+                <CountUp to={totalFiles} duration={1.5} delay={0.3} />
+            </div>
+        </article>,
+        <article key="last-scrape" className={`${kpiCardClass} bg-gradient-to-br from-amber-500/20 to-amber-600/10 border-amber-500/30`}>
+            <div className="flex items-center gap-3">
+                <div className="p-2 bg-amber-500/20 rounded-lg">
+                    <Calendar className="w-5 h-5 text-amber-400" aria-hidden="true" />
+                </div>
+                <span className="text-gray-400 text-sm">Son Tarama</span>
+            </div>
+            <time className="text-lg font-bold text-white truncate block">{latestDate}</time>
+        </article>,
+    ];
+
     return (
         <div className="relative min-h-screen bg-black">
             <ResultsBackground />
@@ -369,19 +417,57 @@ export default function ResultsPage() {
                 animate="show"
                 aria-labelledby="results-title"
             >
-            {/* Başlık */}
-            <motion.header variants={itemVariants} className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div>
-                    <h1 id="results-title" className="text-4xl md:text-5xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 via-purple-400 to-emerald-400 mb-2">
-                        Veri Sonuçları
-                    </h1>
-                    <p className="text-gray-400 text-lg flex items-center gap-2">
-                        Taranan emlak verileri ve raporlar
-                        <Sparkles className="w-4 h-4 text-yellow-400" aria-hidden="true" />
-                    </p>
-                </div>
+            {/* Sayfa adı header'daki aktif sekmede görünüyor; başlık yalnızca ekran okuyucular için. */}
+            <h1 id="results-title" className="sr-only">Veri Sonuçları</h1>
 
-                <nav className="flex items-center gap-3" aria-label="Sayfa kontrolleri">
+            {/* Filtreler ve işlemler */}
+            <motion.div variants={itemVariants} className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-4">
+            <form className="flex flex-wrap gap-4 items-end" role="search" aria-label="Veri filtreleri" onSubmit={(e) => e.preventDefault()}>
+                {/* Platform Filtresi */}
+                <SearchableDropdown
+                    id="platform-filter"
+                    label="Platform"
+                    value={platformFilter}
+                    onChange={(value) => { setPlatformFilter(value); setCurrentPage(1); }}
+                    options={platforms}
+                    icon={<Filter className="w-3 h-3" aria-hidden="true" />}
+                    focusRingColor="focus:ring-blue-500"
+                />
+
+                {/* İlan Tipi Filtresi */}
+                <SearchableDropdown
+                    id="listing-type-filter"
+                    label="İlan Tipi"
+                    value={listingTypeFilter}
+                    onChange={(value) => { setListingTypeFilter(value); setCurrentPage(1); }}
+                    options={listingTypes}
+                    focusRingColor="focus:ring-amber-500"
+                />
+
+                {/* Kategori Filtresi */}
+                <SearchableDropdown
+                    id="category-filter"
+                    label="Kategori"
+                    value={categoryFilter}
+                    onChange={(value) => { setCategoryFilter(value); setCurrentPage(1); }}
+                    options={categories}
+                    focusRingColor="focus:ring-emerald-500"
+                />
+
+                {/* Alt Kategori Filtresi */}
+                {subtypes.length > 0 && (
+                    <SearchableDropdown
+                        id="subtype-filter"
+                        label="Alt Kategori"
+                        value={subtypeFilter}
+                        onChange={(value) => { setSubtypeFilter(value); setCurrentPage(1); }}
+                        options={subtypes}
+                        focusRingColor="focus:ring-purple-500"
+                    />
+                )}
+            </form>
+
+                <nav className="flex flex-wrap items-center gap-3 shrink-0" aria-label="Sayfa kontrolleri">
                     {/* Excel Dışa Aktarma Butonu */}
                     <button
                         onClick={async () => {
@@ -437,114 +523,32 @@ export default function ResultsPage() {
 
                     <button
                         onClick={fetchResults}
-                        disabled={loading}
+                        disabled={refreshing}
                         className="px-4 py-2.5 rounded-xl bg-slate-800/50 border border-slate-700/50 hover:bg-slate-700/50 transition-all flex items-center gap-2"
                         title="Yenile"
                         aria-label="Verileri yenile"
                     >
-                        <RefreshCw className={`w-4 h-4 text-gray-300 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                        <RefreshCw className={`w-4 h-4 text-gray-300 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
                         <span className="text-sm font-medium text-gray-300">Yenile</span>
                     </button>
                 </nav>
-            </motion.header>
+            </motion.div>
 
-            {/* Özet İstatistikler */}
-            <motion.section variants={itemVariants} className="grid grid-cols-2 md:grid-cols-4 gap-4" aria-label="Özet istatistikler">
-                <article className="bg-gradient-to-br from-blue-500/20 to-blue-600/10 border border-blue-500/30 rounded-2xl p-5">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="p-2 bg-blue-500/20 rounded-lg">
-                            <Database className="w-5 h-5 text-blue-400" aria-hidden="true" />
-                        </div>
-                        <span className="text-gray-400 text-sm">Toplam İlan</span>
-                    </div>
-                    <div className="text-3xl font-bold text-white" aria-label={`Toplam ilan sayısı: ${totalRecords.toLocaleString()}`}>
-                        <CountUp to={totalRecords} duration={2} separator="." />
-                    </div>
-                </article>
+            {!mapLayout && (
+                <motion.section variants={itemVariants} className="grid grid-cols-2 md:grid-cols-4 gap-4" aria-label="Özet istatistikler">
+                    {kpiCards}
+                </motion.section>
+            )}
 
-                <article className="bg-gradient-to-br from-emerald-500/20 to-emerald-600/10 border border-emerald-500/30 rounded-2xl p-5">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="p-2 bg-emerald-500/20 rounded-lg">
-                            <MapPin className="w-5 h-5 text-emerald-400" aria-hidden="true" />
-                        </div>
-                        <span className="text-gray-400 text-sm">Şehir</span>
-                    </div>
-                    <div className="text-3xl font-bold text-white">
-                        <CountUp to={uniqueCities} duration={1.5} delay={0.2} />
-                    </div>
-                </article>
-
-                <article className="bg-gradient-to-br from-purple-500/20 to-purple-600/10 border border-purple-500/30 rounded-2xl p-5">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="p-2 bg-purple-500/20 rounded-lg">
-                            <FileText className="w-5 h-5 text-purple-400" aria-hidden="true" />
-                        </div>
-                        <span className="text-gray-400 text-sm">Dosya</span>
-                    </div>
-                    <div className="text-3xl font-bold text-white">
-                        <CountUp to={totalFiles} duration={1.5} delay={0.3} />
-                    </div>
-                </article>
-
-                <article className="bg-gradient-to-br from-amber-500/20 to-amber-600/10 border border-amber-500/30 rounded-2xl p-5">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="p-2 bg-amber-500/20 rounded-lg">
-                            <Calendar className="w-5 h-5 text-amber-400" aria-hidden="true" />
-                        </div>
-                        <span className="text-gray-400 text-sm">Son Tarama</span>
-                    </div>
-                    <time className="text-lg font-bold text-white truncate block">{latestDate}</time>
-                </article>
-            </motion.section>
-
-            {/* Filtreler */}
-            <motion.form variants={itemVariants} className="flex flex-wrap gap-4 items-end" role="search" aria-label="Veri filtreleri" onSubmit={(e) => e.preventDefault()}>
-                {/* Platform Filtresi */}
-                <SearchableDropdown
-                    id="platform-filter"
-                    label="Platform"
-                    value={platformFilter}
-                    onChange={(value) => { setPlatformFilter(value); setCurrentPage(1); }}
-                    options={platforms}
-                    icon={<Filter className="w-3 h-3" aria-hidden="true" />}
-                    focusRingColor="focus:ring-blue-500"
-                />
-
-                {/* İlan Tipi Filtresi */}
-                <SearchableDropdown
-                    id="listing-type-filter"
-                    label="İlan Tipi"
-                    value={listingTypeFilter}
-                    onChange={(value) => { setListingTypeFilter(value); setCurrentPage(1); }}
-                    options={listingTypes}
-                    focusRingColor="focus:ring-amber-500"
-                />
-
-                {/* Kategori Filtresi */}
-                <SearchableDropdown
-                    id="category-filter"
-                    label="Kategori"
-                    value={categoryFilter}
-                    onChange={(value) => { setCategoryFilter(value); setCurrentPage(1); }}
-                    options={categories}
-                    focusRingColor="focus:ring-emerald-500"
-                />
-
-                {/* Alt Kategori Filtresi */}
-                {subtypes.length > 0 && (
-                    <SearchableDropdown
-                        id="subtype-filter"
-                        label="Alt Kategori"
-                        value={subtypeFilter}
-                        onChange={(value) => { setSubtypeFilter(value); setCurrentPage(1); }}
-                        options={subtypes}
-                        focusRingColor="focus:ring-purple-500"
-                    />
-                )}
-            </motion.form>
-
+            {/* Harita görünümünde KPI'lar haritanın iki yanında; xl altında haritanın üstünde 2x2 */}
+            <div className={mapLayout ? 'grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)_220px]' : undefined}>
+            {mapLayout && (
+                <motion.section variants={itemVariants} className="grid grid-cols-2 xl:grid-cols-1 xl:grid-rows-2 gap-4" aria-label="Özet istatistikler">
+                    {kpiCards.slice(0, 2)}
+                </motion.section>
+            )}
             {/* İçerik */}
-            <motion.main className="min-h-[400px]" variants={containerVariants} initial="show" animate="show" aria-live="polite">
+            <motion.main className="min-h-[400px] min-w-0 order-last xl:order-none" variants={containerVariants} initial="show" animate="show" aria-live="polite">
                 {loading ? (
                     <div className="flex flex-col items-center justify-center py-20 gap-4">
                         <div className="w-12 h-12 border-4 border-blue-500/30 border-t-blue-500 rounded-full animate-spin"></div>
@@ -1022,6 +1026,12 @@ export default function ResultsPage() {
                     </motion.section>
                 )}
             </motion.main>
+            {mapLayout && (
+                <motion.section variants={itemVariants} className="grid grid-cols-2 xl:grid-cols-1 xl:grid-rows-2 gap-4" aria-label="Dosya ve tarama özeti">
+                    {kpiCards.slice(2)}
+                </motion.section>
+            )}
+            </div>
 
             {/* Temizleme Onay Modalı */}
             <AnimatePresence>

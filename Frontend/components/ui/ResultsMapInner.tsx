@@ -287,7 +287,7 @@ export default function ResultsMapInner({
 
     return (
         <div ref={containerRef} className="flex flex-col gap-6" onMouseMove={handleMouseMove}>
-            <SpotlightCard className="p-4 md:p-8 min-h-[600px]">
+            <SpotlightCard className="p-4 md:p-8">
                 <svg viewBox={`0 0 ${width} ${height}`} className="w-full">
                     {provincePaths.map(({ dataName, normalizedName, d }, i) => {
                         const result = cityDataMap.get(normalizedName);

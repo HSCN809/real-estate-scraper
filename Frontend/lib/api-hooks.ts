@@ -1,5 +1,5 @@
 // React Query hooks for API calls
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
     getStats,
     getResults,
@@ -52,6 +52,8 @@ export function useResultsFilters(includeOverview: boolean) {
         queryFn: ({ signal }) => getResultsFilters(signal, includeOverview),
         initialData: reusable?.data,
         initialDataUpdatedAt: reusable?.dataUpdatedAt,
+        // Filtre değişince KPI'lar yeni yanıt gelene kadar 0'a düşmesin.
+        placeholderData: keepPreviousData,
         staleTime: 30_000,
     });
 }

@@ -71,11 +71,12 @@ export default function CountUp({
     [maxDecimals, separator]
   );
 
+  // `to` değişince metni sıfırlama: spring zaten hedefteyse 'change' gelmez ve metin "0"da kalır.
   useEffect(() => {
     if (ref.current) {
-      ref.current.textContent = formatValue(direction === 'down' ? to : from);
+      ref.current.textContent = formatValue(springValue.get());
     }
-  }, [from, to, direction, formatValue]);
+  }, [springValue, formatValue]);
 
   useEffect(() => {
     if (isInView && startWhen) {

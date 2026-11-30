@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "Frontend/app/results/page.tsx"
+        ],
+        "createdAt": "2026-11-30T17:06:56.444Z",
+        "reason": "Pre-existing Dosya KPI card purple tint, only moved in layout change; user approved preview keeping existing card colors"
+      }
+    ]
+  }
+}
