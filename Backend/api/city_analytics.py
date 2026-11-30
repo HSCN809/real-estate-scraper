@@ -283,7 +283,7 @@ def compute_city_analytics(
         }
         for name, d_prices in sorted(
             district_prices.items(), key=lambda item: len(item[1]), reverse=True
-        )[:10]
+        )
     ]
 
     room_total = sum(len(v) for v in room_prices.values()) or 1

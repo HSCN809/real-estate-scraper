@@ -359,7 +359,7 @@ def get_city_analytics(
 
     return results.cached_read(
         db,
-        "api_city_analytics_v2",
+        "api_city_analytics_v3",
         (city_name, db_platform, db_category, db_listing_type, db_subtype),
         lambda: compute_city_analytics(
             db,

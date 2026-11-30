@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { geoMercator, geoPath } from 'd3-geo';
 import { Building2, MapPin, X } from 'lucide-react';
 import { getDistrictGeoJSON } from '@/lib/api';
@@ -89,6 +90,13 @@ const normalizeKey = (text: string): string =>
         .toLowerCase()
         .trim();
 
+// GeoJSON ilçe adları "Amasya Merkez", DB kayıtları "Merkez" olduğu için ortak anahtar üret
+const toDistrictKey = (name: string): string => {
+    const key = normalizeKey(name);
+    if (key === 'merkez' || key.endsWith(' merkez')) return 'merkez';
+    return key;
+};
+
 const formatPrice = (price: number): string => {
     if (price >= 1_000_000) return `${(price / 1_000_000).toFixed(2)}M`;
     if (price >= 1_000) return `${(price / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
@@ -170,7 +178,7 @@ export default function CityCompassPanel({
     const districtByKey = useMemo(() => {
         const map = new Map<string, CityDistrictStat>();
         for (const item of districtStats) {
-            map.set(normalizeKey(item.name), item);
+            map.set(toDistrictKey(item.name), item);
         }
         return map;
     }, [districtStats]);
@@ -213,7 +221,7 @@ export default function CityCompassPanel({
                 return {
                     id: String(feature.id ?? `${name}-${index}`),
                     name,
-                    key: normalizeKey(name),
+                    key: toDistrictKey(name),
                     d: pathGen(feature) || '',
                 };
             });
@@ -309,16 +317,18 @@ export default function CityCompassPanel({
               ? 'Birim ₺/m²'
               : 'İlan Hacmi';
 
-    return (
+    if (typeof document === 'undefined') return null;
+
+    return createPortal(
         <div
-            className="fixed inset-x-0 top-16 bottom-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 lg:p-8"
+            className="fixed inset-0 z-[100] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 lg:p-8"
             onClick={onClose}
             role="dialog"
             aria-modal="true"
             aria-label={`${cityName} piyasa istatistikleri`}
         >
             <div
-                className="w-full max-w-6xl max-h-[calc(100vh-7rem)] lg:h-[min(76vh,calc(100vh-8rem))] rounded-2xl bg-slate-900 border border-white/10 shadow-2xl overflow-hidden flex flex-col text-slate-100"
+                className="w-full max-w-6xl max-h-[90vh] lg:h-[84vh] rounded-2xl bg-slate-900 border border-white/10 shadow-2xl overflow-hidden flex flex-col text-slate-100"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Modal Top Header */}
@@ -607,7 +617,7 @@ export default function CityCompassPanel({
                                     {sortedDistricts.length > 0 ? (
                                         <div className="space-y-2">
                                             {sortedDistricts.map((d) => {
-                                                const key = normalizeKey(d.name);
+                                                const key = toDistrictKey(d.name);
                                                 const isActive = hoveredDistrictKey === key;
                                                 const rawVal = d[districtMetric];
                                                 const pct =
@@ -761,6 +771,7 @@ export default function CityCompassPanel({
                     </div>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }
