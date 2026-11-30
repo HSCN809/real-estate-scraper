@@ -278,6 +278,7 @@ export default function ResultsPage() {
     const totalFiles = facets?.total_groups ?? 0;
     const totalRecords = facets?.total_listings ?? 0;
     const latestDate = facets?.last_scrape || '-';
+    const [scrapeDay, scrapeTime] = latestDate.split(' ');
     const platforms = facets?.platforms ?? [];
     const categories = facets?.categories ?? [];
     const listingTypes = facets?.listing_types ?? [];
@@ -488,53 +489,47 @@ export default function ResultsPage() {
                 </nav>
             </motion.div>
 
-            {/* Özet İstatistikler */}
-            <motion.section variants={itemVariants} className="grid grid-cols-2 md:grid-cols-4 gap-4" aria-label="Özet istatistikler">
-                <article className="bg-gradient-to-br from-blue-500/20 to-blue-600/10 border border-blue-500/30 rounded-2xl p-5">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="p-2 bg-blue-500/20 rounded-lg">
-                            <Database className="w-5 h-5 text-blue-400" aria-hidden="true" />
-                        </div>
-                        <span className="text-gray-400 text-sm">Toplam İlan</span>
+            {/* Özet İstatistikler: yarı saydam tek panel; ayraçlar 2x2 (mobil) ve 4'lü (md) düzene göre */}
+            <motion.section variants={itemVariants} aria-label="Özet istatistikler">
+                <dl className="grid grid-cols-2 md:grid-cols-4 rounded-2xl border border-slate-700/50 bg-slate-950/50 text-center">
+                    <div className="border-slate-700/50 border-r border-b md:border-b-0 px-5 py-4">
+                        <dt className="flex items-center justify-center gap-2 text-sm text-slate-400">
+                            <Database className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                            Toplam İlan
+                        </dt>
+                        <dd className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-slate-50" aria-label={`Toplam ilan sayısı: ${totalRecords.toLocaleString()}`}>
+                            <CountUp to={totalRecords} duration={2} separator="." />
+                        </dd>
                     </div>
-                    <div className="text-3xl font-bold text-white" aria-label={`Toplam ilan sayısı: ${totalRecords.toLocaleString()}`}>
-                        <CountUp to={totalRecords} duration={2} separator="." />
+                    <div className="border-slate-700/50 border-b md:border-b-0 md:border-r px-5 py-4">
+                        <dt className="flex items-center justify-center gap-2 text-sm text-slate-400">
+                            <MapPin className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                            Şehir
+                        </dt>
+                        <dd className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-slate-50">
+                            <CountUp to={uniqueCities} duration={1.5} delay={0.2} />
+                        </dd>
                     </div>
-                </article>
-
-                <article className="bg-gradient-to-br from-emerald-500/20 to-emerald-600/10 border border-emerald-500/30 rounded-2xl p-5">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="p-2 bg-emerald-500/20 rounded-lg">
-                            <MapPin className="w-5 h-5 text-emerald-400" aria-hidden="true" />
-                        </div>
-                        <span className="text-gray-400 text-sm">Şehir</span>
+                    <div className="border-slate-700/50 border-r px-5 py-4">
+                        <dt className="flex items-center justify-center gap-2 text-sm text-slate-400">
+                            <FileText className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                            Dosya
+                        </dt>
+                        <dd className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-slate-50">
+                            <CountUp to={totalFiles} duration={1.5} delay={0.3} />
+                        </dd>
                     </div>
-                    <div className="text-3xl font-bold text-white">
-                        <CountUp to={uniqueCities} duration={1.5} delay={0.2} />
+                    <div className="px-5 py-4">
+                        <dt className="flex items-center justify-center gap-2 text-sm text-slate-400">
+                            <Calendar className="w-4 h-4 text-slate-500" aria-hidden="true" />
+                            Son Tarama
+                        </dt>
+                        <dd className="mt-2 flex flex-wrap items-baseline justify-center gap-x-2 tabular-nums">
+                            <time className="text-xl lg:text-3xl font-semibold tracking-tight text-slate-50">{scrapeDay}</time>
+                            {scrapeTime && <span className="text-base text-slate-400">{scrapeTime}</span>}
+                        </dd>
                     </div>
-                </article>
-
-                <article className="bg-gradient-to-br from-purple-500/20 to-purple-600/10 border border-purple-500/30 rounded-2xl p-5">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="p-2 bg-purple-500/20 rounded-lg">
-                            <FileText className="w-5 h-5 text-purple-400" aria-hidden="true" />
-                        </div>
-                        <span className="text-gray-400 text-sm">Dosya</span>
-                    </div>
-                    <div className="text-3xl font-bold text-white">
-                        <CountUp to={totalFiles} duration={1.5} delay={0.3} />
-                    </div>
-                </article>
-
-                <article className="bg-gradient-to-br from-amber-500/20 to-amber-600/10 border border-amber-500/30 rounded-2xl p-5">
-                    <div className="flex items-center gap-3 mb-2">
-                        <div className="p-2 bg-amber-500/20 rounded-lg">
-                            <Calendar className="w-5 h-5 text-amber-400" aria-hidden="true" />
-                        </div>
-                        <span className="text-gray-400 text-sm">Son Tarama</span>
-                    </div>
-                    <time className="text-lg font-bold text-white truncate block">{latestDate}</time>
-                </article>
+                </dl>
             </motion.section>
 
             {/* İçerik */}
