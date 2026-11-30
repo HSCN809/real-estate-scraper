@@ -36,6 +36,9 @@ _UI_LOG_MARKERS = (
     "mahalle",
     "seviyesinden",
     "seviyesine",
+    # Sayfa kayıt özeti ("24 yeni, 0 güncellendi, 0 değişmedi") arayüz log panelinde görünsün.
+    "güncellendi",
+    "guncellendi",
 )
 _ZERO_LISTING_RE = re.compile(r"(?<!\d)0\s*ilan", re.IGNORECASE)
 

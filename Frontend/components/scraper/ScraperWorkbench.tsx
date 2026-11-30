@@ -61,6 +61,20 @@ const STATUS_COPY: Record<string, { title: string; dot: string }> = {
     cancelled: { title: 'İptal edildi', dot: '#B8B8B0' },
 };
 
+// Worker log satırlarını okunur etiketlere çevirir: bot engeli, zaman aşımı, sayfa kayıt özeti, yoksa seviye.
+const LOG_TAGS: [RegExp, string, string][] = [
+    [/engellendi|blocked|cloudflare|challenge|captcha/i, 'BOT', '#B5352A'],
+    [/time ?out|timed out|zaman aşımı/i, 'TIMEOUT', '#B5352A'],
+    [/yeni, .*g[uü]ncellendi/i, 'KAYIT', '#3B6E22'],
+];
+const LEVEL_TAG = { error: ['ERROR', '#B5352A'], warning: ['WARN', '#8A5A00'], info: ['INFO', '#5A5A55'] } as const;
+const LEADING_EMOJI = /^[\p{Extended_Pictographic}\uFE0F\s]+/u;
+function logTag(entry: { text: string; level: 'info' | 'warning' | 'error' }) {
+    const hit = LOG_TAGS.find(([re]) => re.test(entry.text));
+    const [label, color] = hit ? [hit[1], hit[2]] : LEVEL_TAG[entry.level];
+    return { label, color };
+}
+
 const LAST_KEY = 'scraper:last-settings';
 interface LastSettings {
     platform: Platform;
@@ -366,6 +380,7 @@ function TaskStrip({ task, platformName, isCancelling, onCancel, onDismiss }: {
     onCancel: () => void;
     onDismiss: () => void;
 }) {
+    const [logsOpen, setLogsOpen] = useState(false);
     if (!task) {
         return (
             <section aria-label="Aktif tarama" className="px-6 lg:px-9 py-[22px] border-b-2 border-[#1A1A1A] text-[#5A5A55]">
@@ -379,33 +394,65 @@ function TaskStrip({ task, platformName, isCancelling, onCancel, onDismiss }: {
     const started = task.status?.started_at
         ? new Date(task.status.started_at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
         : null;
+    const logs = [...task.logs].reverse();
     return (
-        <section aria-label="Aktif tarama" aria-live="polite" className="grid grid-cols-[auto_1fr_auto] items-center gap-x-5 gap-y-3 px-6 lg:px-9 py-[22px] border-b-2 border-[#1A1A1A]">
-            <span aria-hidden="true" className="size-3.5 rounded-full border-2 border-[#1A1A1A]" style={{ background: copy.dot }} />
-            <div className="min-w-0">
-                <h2 className="text-xl font-bold">{copy.title}{platformName ? `: ${platformName}` : ''}</h2>
-                <p className="truncate text-sm text-[#5A5A55]">
-                    {[task.status?.message, `%${progress}`, started && `başlangıç ${started}`].filter(Boolean).join(' · ')}
-                </p>
-            </div>
-            {task.isFinished ? (
-                <button type="button" onClick={onDismiss} className={`border-2 border-[#1A1A1A] px-[18px] py-2 font-bold hover:bg-[#F4F4EF] ${focusRing}`}>Kapat</button>
-            ) : (
-                <button type="button" onClick={onCancel} disabled={isCancelling} className={`border-2 border-[#D9473A] px-[18px] py-2 font-bold text-[#B5352A] hover:bg-[#FBEAE8] disabled:opacity-60 ${focusRing}`}>
-                    {isCancelling ? 'Durduruluyor…' : 'Durdur'}
-                </button>
+        // Fareyle üzerine gelince (ya da klavyeyle odaklanınca) worker logları şeridin hemen altında, aynı genişlikte açılır.
+        <div
+            className={`relative ${focusRing}`}
+            tabIndex={0}
+            aria-describedby={logsOpen ? 'task-logs' : undefined}
+            onMouseEnter={() => setLogsOpen(true)}
+            onMouseLeave={() => setLogsOpen(false)}
+            onFocus={() => setLogsOpen(true)}
+            onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setLogsOpen(false); }}
+        >
+            <section aria-label="Aktif tarama" aria-live="polite" className="grid grid-cols-[auto_1fr_auto] items-center gap-x-5 gap-y-3 px-6 lg:px-9 py-[22px] border-b-2 border-[#1A1A1A]">
+                <span aria-hidden="true" className="size-3.5 rounded-full border-2 border-[#1A1A1A]" style={{ background: copy.dot }} />
+                <div className="min-w-0">
+                    <h2 className="text-xl font-bold">{copy.title}{platformName ? `: ${platformName}` : ''}</h2>
+                    <p className="truncate text-sm text-[#5A5A55]">
+                        {[task.status?.message, `%${progress}`, started && `başlangıç ${started}`].filter(Boolean).join(' · ')}
+                    </p>
+                </div>
+                <div className="flex items-center gap-2">
+                    {task.isFinished ? (
+                        <button type="button" onClick={onDismiss} className={`border-2 border-[#1A1A1A] px-[18px] py-2 font-bold hover:bg-[#F4F4EF] ${focusRing}`}>Kapat</button>
+                    ) : (
+                        <button type="button" onClick={onCancel} disabled={isCancelling} className={`border-2 border-[#D9473A] px-[18px] py-2 font-bold text-[#B5352A] hover:bg-[#FBEAE8] disabled:opacity-60 ${focusRing}`}>
+                            {isCancelling ? 'Durduruluyor…' : 'Durdur'}
+                        </button>
+                    )}
+                </div>
+                <div
+                    role="progressbar"
+                    aria-valuenow={progress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label="İlerleme"
+                    className="col-span-3 h-2.5 border-2 border-[#1A1A1A] bg-[repeating-linear-gradient(45deg,transparent_0_5px,#D6D6D0_5px_6px)]"
+                >
+                    <div className="h-full border-r-2 border-[#1A1A1A] bg-[#F2D649] motion-safe:transition-[width] motion-safe:duration-700 motion-safe:ease-out" style={{ width: `${progress}%` }} />
+                </div>
+            </section>
+            {logsOpen && (
+                <div id="task-logs" className="absolute left-0 top-full z-20 flex w-full max-h-80 flex-col-reverse overflow-y-auto border-b-2 border-[#1A1A1A] bg-white px-6 lg:px-9 py-3 font-mono text-[13px] leading-6 shadow-[0_16px_32px_-12px_rgba(26,26,26,0.35)]">
+                    {/* Ters sıra + column-reverse: en yeni satır altta kalır ve kaydırma kendiliğinden en altta durur. */}
+                    {logs.length === 0 ? (
+                        <p className="text-[#5A5A55]">Henüz log yok.</p>
+                    ) : (
+                        logs.map((entry, i) => {
+                            const tag = logTag(entry);
+                            return (
+                                <p key={`${i}-${entry.text}`} className={`whitespace-pre-wrap break-words ${i === 0 ? 'bg-[#FBF5D2]' : ''}`}>
+                                    <span className="inline-block w-[8ch] font-bold" style={{ color: tag.color }}>{tag.label}</span>
+                                    <span style={entry.level === 'error' ? { color: tag.color } : undefined}>{entry.text.replace(LEADING_EMOJI, '')}</span>
+                                </p>
+                            );
+                        })
+                    )}
+                </div>
             )}
-            <div
-                role="progressbar"
-                aria-valuenow={progress}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label="İlerleme"
-                className="col-span-3 h-2.5 border-2 border-[#1A1A1A] bg-[repeating-linear-gradient(45deg,transparent_0_5px,#D6D6D0_5px_6px)]"
-            >
-                <div className="h-full border-r-2 border-[#1A1A1A] bg-[#F2D649] motion-safe:transition-[width] motion-safe:duration-700 motion-safe:ease-out" style={{ width: `${progress}%` }} />
-            </div>
-        </section>
+        </div>
     );
 }
 

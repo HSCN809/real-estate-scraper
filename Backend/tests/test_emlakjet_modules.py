@@ -122,6 +122,8 @@ def test_emlakjet_stays_at_city_when_page_limit_set():
 def test_ui_log_does_not_treat_thirty_listings_as_zero():
     assert should_forward_ui_log("Şırnak → 0 ilan, il atlanıyor.", "info") is True
     assert should_forward_ui_log("Sayfa 1: 30 ilan çıkarıldı", "info") is False
+    assert should_forward_ui_log("💾 Sayfa 29: 24 yeni, 0 güncellendi, 0 değişmedi", "info") is True
+    assert should_forward_ui_log("Sayfa 3: 5 yeni, 2 guncellendi, 0 degismedi", "info") is True
     assert should_forward_ui_log("Bağcılar → 20 ilan, ilçe seviyesinden taranıyor.", "info") is True
 
 
