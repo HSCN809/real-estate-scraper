@@ -104,11 +104,20 @@ function Header() {
                     })}
 
                     {/* Sonuçlar Dropdown */}
-                    <div className="relative" ref={resultsRef}>
+                    {/* Fareyle üzerine gelince açılır; tıklama dokunmatik ve klavye için kalır. Liste butona bitişik ve aynı genişlikte. */}
+                    <div
+                        className="relative"
+                        ref={resultsRef}
+                        onMouseEnter={() => setIsResultsOpen(true)}
+                        onMouseLeave={() => setIsResultsOpen(false)}
+                    >
                         <button
                             onClick={() => setIsResultsOpen(!isResultsOpen)}
+                            aria-haspopup="menu"
+                            aria-expanded={isResultsOpen}
                             className={cn(
                                 'flex items-center gap-2 px-4 py-2.5 rounded-lg transition-all duration-200 group',
+                                isResultsOpen && 'rounded-b-none',
                                 isResultsActive
                                     ? 'bg-sky-500/15 text-sky-400'
                                     : 'text-gray-400 hover:text-white hover:bg-white/10'
@@ -132,7 +141,7 @@ function Header() {
                         </button>
 
                         {isResultsOpen && (
-                            <div className="absolute left-0 top-full mt-2 w-48 rounded-xl border border-white/10 backdrop-blur-xl bg-black/95 shadow-2xl shadow-black/50 overflow-hidden p-1.5">
+                            <div className="absolute left-0 top-full w-full rounded-b-xl border border-white/10 backdrop-blur-xl bg-black/95 shadow-2xl shadow-black/50 overflow-hidden p-1.5">
                                 {resultsSubItems.map((sub) => {
                                     const SubIcon = sub.icon;
                                     return (
@@ -215,7 +224,7 @@ function Header() {
 
                         {/* Açılır Menü */}
                         {isDropdownOpen && (
-                            <div className="absolute right-0 top-full mt-2 w-72 rounded-xl border border-white/10 backdrop-blur-xl bg-black/95 shadow-2xl shadow-black/50 overflow-hidden">
+                            <div className="absolute right-0 top-full w-72 rounded-xl border border-white/10 backdrop-blur-xl bg-black/95 shadow-2xl shadow-black/50 overflow-hidden">
                                 {/* Kullanıcı Bilgileri */}
                                 <div className="px-4 py-4 bg-gradient-to-r from-white/5 to-white/10 border-b border-white/10">
                                     <div className="flex items-center gap-3">
