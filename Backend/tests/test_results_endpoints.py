@@ -277,15 +277,15 @@ def test_results_read_cache_hits_and_invalidates_on_delete(client):
     assert refreshed["total"] == 3
 
 
-def test_delete_endpoints_require_admin(client):
+def test_authenticated_non_admin_can_delete(client):
     client.app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
         id=2, is_admin=False
     )
 
-    assert client.delete("/api/v1/clear-results").status_code == 403
-    assert client.delete("/api/v1/listings/group", params={"city": "Bursa"}).status_code == 403
-    assert client.delete("/api/v1/listings/1").status_code == 403
-    assert client.get("/api/v1/results?limit=2").json()["total"] == 4
+    assert client.delete("/api/v1/listings/group", params={"city": "Bursa"}).status_code == 200
+    assert client.delete("/api/v1/listings/1").status_code == 200
+    assert client.delete("/api/v1/clear-results").status_code == 200
+    assert client.get("/api/v1/results?limit=2").json()["total"] == 0
 
 
 def test_filtered_city_locations_cache_reuses_distinct_lookup(client):

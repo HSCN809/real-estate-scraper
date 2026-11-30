@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from anyio import Lock
 from anyio.to_process import run_sync as run_in_process
-from auth.dependencies import get_current_active_admin, get_current_user
+from auth.dependencies import get_current_user
 from auth.router import _enforce_rate_limit
 from celery_app import celery_app
 from core.config import get_emlakjet_config, get_hepsiemlak_config
@@ -435,7 +435,7 @@ def get_listing_statistics(
     )
 
 
-@router.delete("/clear-results", dependencies=[Depends(get_current_active_admin)])
+@router.delete("/clear-results")
 def clear_results(db: Session = Depends(get_db)):
     """Veritabanindaki tum ilanlari ve outputs klasorundeki dosyalari sil"""
     import shutil
@@ -749,7 +749,7 @@ async def export_to_excel(
     )
 
 
-@router.delete("/listings/group", dependencies=[Depends(get_current_active_admin)])
+@router.delete("/listings/group")
 def delete_listing_group(
     platform: str = Query(default=None),
     kategori: str = Query(default=None),
@@ -823,9 +823,7 @@ def delete_listing_group(
     }
 
 
-@router.delete(
-    "/listings/{listing_id}", dependencies=[Depends(get_current_active_admin)]
-)
+@router.delete("/listings/{listing_id}")
 def delete_listing(listing_id: int, db: Session = Depends(get_db)):
     """Bir ilanı sil"""
     listing = crud.get_listing_by_id(db, listing_id)

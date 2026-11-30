@@ -17,7 +17,13 @@ function MapLoadingSkeleton() {
 }
 
 // Lazy load the heavy D3-geo component
-const ResultsMapInner = dynamic(() => import('./ResultsMapInner'), {
+const loadResultsMapInner = () => import('./ResultsMapInner');
+
+export function preloadResultsMap(): void {
+    void loadResultsMapInner();
+}
+
+const ResultsMapInner = dynamic(loadResultsMapInner, {
     loading: () => <MapLoadingSkeleton />,
     ssr: false
 });

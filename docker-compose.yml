@@ -192,8 +192,9 @@ services:
     volumes:
       # Source code mount for hot reload
       - ./Frontend:/app
-      # Named volume for node_modules
+      # Named volumes for node_modules and .next cache (avoid slow Windows/OneDrive NTFS I/O)
       - real-estate-frontend-node-modules:/app/node_modules
+      - real-estate-frontend-next:/app/.next
     environment:
       - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
       - NEXT_PUBLIC_HEPSIEMLAK_MAX_PAGES=${NEXT_PUBLIC_HEPSIEMLAK_MAX_PAGES}
@@ -255,5 +256,6 @@ volumes:
   real-estate-postgres-data:
   real-estate-redis-data:
   real-estate-frontend-node-modules:
+  real-estate-frontend-next:
   real-estate-flower-data:
   real-estate-flower-runtime-data:

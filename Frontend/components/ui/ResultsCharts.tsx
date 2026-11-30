@@ -20,7 +20,13 @@ function ChartLoadingSpinner() {
 }
 
 // Lazy load the heavy Chart.js component
-const ResultsChartsInner = dynamic(() => import('./ResultsChartsInner'), {
+const loadResultsChartsInner = () => import('./ResultsChartsInner');
+
+export function preloadResultsCharts(): void {
+    void loadResultsChartsInner();
+}
+
+const ResultsChartsInner = dynamic(loadResultsChartsInner, {
     loading: () => <ChartLoadingSpinner />,
     ssr: false
 });
