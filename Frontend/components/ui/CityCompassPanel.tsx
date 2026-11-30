@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { geoMercator, geoPath } from 'd3-geo';
-import { Building2, MapPin, X } from 'lucide-react';
+import { Building2, Loader2, MapPin, X } from 'lucide-react';
 import { getDistrictGeoJSON } from '@/lib/api';
 
 export interface CityDistrictStat {
@@ -385,7 +385,13 @@ export default function CityCompassPanel({
 
                         <div className="flex-1 min-h-[200px] flex items-center justify-center">
                             {geoLoading ? (
-                                <div className="w-full h-56 rounded-xl bg-slate-800/50 animate-pulse" />
+                                <div
+                                    role="status"
+                                    className="flex flex-col items-center gap-3 text-sm text-slate-400"
+                                >
+                                    <Loader2 className="w-7 h-7 animate-spin text-sky-400" aria-hidden="true" />
+                                    İlçe haritası yükleniyor...
+                                </div>
                             ) : mapPaths.length > 0 ? (
                                 <svg
                                     viewBox="0 0 420 340"

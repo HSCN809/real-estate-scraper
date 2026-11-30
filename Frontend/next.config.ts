@@ -22,6 +22,8 @@ const contentSecurityPolicy = [
 const nextConfig: NextConfig = {
   output: 'standalone',
   allowedDevOrigins: ['127.0.0.1', 'localhost'],
+  // Docker Desktop bind mount'u (Windows/OneDrive) dosya olayı iletmiyor; Turbopack WATCHPACK_POLLING'i okumaz.
+  ...(process.env.WATCHPACK_POLLING === 'true' && { watchOptions: { pollIntervalMs: 1000 } }),
 
   async headers() {
     return [
