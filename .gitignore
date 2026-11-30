@@ -110,3 +110,4 @@ Genel Proje Kuralları.md
 graphify-out/
 .graphify_*
 sifre.txt   
+.playwright-mcp/
