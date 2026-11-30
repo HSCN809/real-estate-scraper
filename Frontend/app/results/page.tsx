@@ -367,7 +367,7 @@ export default function ResultsPage() {
 
             {/* İçerik */}
             <motion.section
-                className="space-y-8 relative z-10 p-4 md:p-8 max-w-7xl mx-auto"
+                className="space-y-8 relative z-10 p-4 md:p-8 md:pt-1 max-w-7xl mx-auto"
                 variants={containerVariants}
                 initial="hidden"
                 animate="show"
