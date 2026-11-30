@@ -12,10 +12,6 @@ export function proxy(request: NextRequest) {
         return NextResponse.redirect(new URL('/homepage', request.url));
     }
 
-    if (hasSession && isPublic) {
-        return NextResponse.redirect(new URL('/', request.url));
-    }
-
     return NextResponse.next();
 }
 
