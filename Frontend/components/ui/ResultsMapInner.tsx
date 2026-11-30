@@ -245,7 +245,12 @@ export default function ResultsMapInner({
 
     const handleCityClick = useCallback((cityName: string) => {
         const result = cityDataMap.get(normalizeCity(cityName));
-        if (result) setSelectedCityName(cityName);
+        if (!result) return;
+        // Modal ilk karede eski/boş veriyle değil, iskeletle açılsın (effect sonradan çalışır).
+        setCityStats(null);
+        setStatsError(null);
+        setStatsLoading(true);
+        setSelectedCityName(cityName);
     }, [cityDataMap]);
 
     const handleMouseMove = useCallback((e: React.MouseEvent) => {

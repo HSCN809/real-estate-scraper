@@ -384,7 +384,7 @@ export default function CityCompassPanel({
                         </div>
 
                         <div className="flex-1 min-h-[200px] flex items-center justify-center">
-                            {geoLoading && mapPaths.length === 0 ? (
+                            {geoLoading ? (
                                 <div className="w-full h-56 rounded-xl bg-slate-800/50 animate-pulse" />
                             ) : mapPaths.length > 0 ? (
                                 <svg
