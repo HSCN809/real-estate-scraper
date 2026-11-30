@@ -1,4 +1,8 @@
-from scrapers.common.http_status import is_failed_http_response, response_http_status
+from scrapers.common.http_status import (
+    is_bot_block_response,
+    is_failed_http_response,
+    response_http_status,
+)
 
 
 class _Resp:
@@ -16,3 +20,12 @@ def test_403_html_is_failed_even_if_body_is_long():
 
 def test_200_with_tiny_body_is_failed():
     assert is_failed_http_response(_Resp(status=200, body=b"no"))
+
+
+def test_bot_block_response_separates_cf_from_plain_5xx():
+    assert is_bot_block_response(_Resp(status=403, body=b"Forbidden"))
+    assert is_bot_block_response(_Resp(status=429, body=b"Rate limited"))
+    assert is_bot_block_response(_Resp(status=503, body=b"<title>Just a moment...</title>"))
+    assert not is_bot_block_response(_Resp(status=502, body=b"Bad Gateway"))
+    assert not is_bot_block_response(_Resp(status=503, body=b"Service Unavailable"))
+    assert not is_bot_block_response(_Resp(status=504, body=b"Gateway Timeout"))

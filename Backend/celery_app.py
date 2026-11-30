@@ -28,7 +28,7 @@ celery_app.conf.update(
     task_soft_time_limit=6900,  # Duzgun kapatma icin yumusak limit
     # Worker ayarları
     worker_prefetch_multiplier=1,  # Ayni anda tek gorev (kazima yogun kaynak kullanir)
-    worker_concurrency=int(os.getenv("CELERY_WORKER_CONCURRENCY", "2")),
+    worker_concurrency=int(os.getenv("CELERY_WORKER_CONCURRENCY", "1")),
     # Sonuç backend ayarları
     result_expires=86400,  # Sonuçlar 24 saat sonra sona erer
     result_extended=True,  # Genisletilmis gorev bilgisini sakla

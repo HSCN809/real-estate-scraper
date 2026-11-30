@@ -23,6 +23,8 @@ _CHALLENGE_MARKERS = (
     "cf-chl-",
     "cf-browser-verification",
 )
+_BOT_BLOCK_STATUS_CODES = frozenset({401, 403, 407, 429, 444})
+TR_ACCEPT_LANGUAGE_HEADERS = {"Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7"}
 
 
 def is_challenge_page(body: str | bytes) -> bool:
@@ -30,6 +32,13 @@ def is_challenge_page(body: str | bytes) -> bool:
         body = body.decode("utf-8", errors="ignore")
     lowered = body.lower()
     return any(marker in lowered for marker in _CHALLENGE_MARKERS)
+
+
+def is_bot_block_response(response: object) -> bool:
+    """HTTP 5xx sunucu hatalarını bot/Cloudflare engelinden ayır."""
+    if response_http_status(response) in _BOT_BLOCK_STATUS_CODES:
+        return True
+    return is_challenge_page(getattr(response, "body", b""))
 
 
 def switch_to_stealth(request: Any, wait_selector: str | None = None) -> bool:
@@ -59,6 +68,7 @@ def fetch_with_stealth_fallback(
     try:
         with FetcherSession(
             stealthy_headers=True,
+            headers=TR_ACCEPT_LANGUAGE_HEADERS,
             follow_redirects=True,
             timeout=timeout_s,
             retries=retries,
@@ -79,8 +89,10 @@ def fetch_with_stealth_fallback(
         headless=headless,
         solve_cloudflare=True,
         google_search=False,
+        locale="tr-TR",
+        timezone_id="Europe/Istanbul",
         timeout=stealth_timeout_ms,
-        network_idle=True,
-        disable_resources=True,
+        network_idle=False,
+        disable_resources=False,
     ) as session:
         return session.fetch(url, **fetch_kwargs)

@@ -232,3 +232,31 @@ def test_emlakjet_reads_listing_row_card_markup():
     assert item["fiyat"] == "135.000 ₺"
     assert item["oda_sayisi"] == "5+2"
     assert item["yeni"] is True
+
+
+def test_emlakjet_allows_hyphenated_district_slugs_and_extracts_multiword_subtype():
+    from scrapers.emlakjet.subtype_fetcher import extract_subtype_id
+
+    samsun_districts = parse_location_options(
+        """
+        <a href="/satilik-konut/samsun-19-mayis">19 Mayıs</a>
+        <a href="/satilik-konut/samsun-atakum">Atakum</a>
+        <a href="/satilik-konut/samsun-19-mayis-cumhuriyet-mahallesi">Cumhuriyet</a>
+        """,
+        "https://www.emlakjet.com/satilik-konut/samsun",
+        "İlçeler",
+    )
+    assert [d["name"] for d in samsun_districts] == ["19 Mayıs", "Atakum"]
+
+    zonguldak_districts = parse_location_options(
+        """
+        <a href="/satilik-konut/zonguldak-kdz-eregli">Kdz. Ereğli</a>
+        <a href="/satilik-konut/zonguldak-merkez">Merkez</a>
+        """,
+        "https://www.emlakjet.com/satilik-konut/zonguldak",
+        "İlçeler",
+    )
+    assert [d["name"] for d in zonguldak_districts] == ["Kdz. Ereğli", "Merkez"]
+
+    assert extract_subtype_id("/satilik-mustakil-ev") == "mustakil_ev"
+    assert extract_subtype_id("/satilik-konut-imarli-arsa") == "konut_imarli_arsa"

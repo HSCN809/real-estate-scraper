@@ -163,16 +163,60 @@ _LISTING_BATCH_SIZE = 500
 _LOCATION_BATCH_SIZE = 250
 
 
+_MISSING_SENTINELS = frozenset(
+    {"Belirtilmemiş", "Belirtilmemis", "belirtilmemiş", "belirtilmemis", "-", ""}
+)
+_DETAIL_FIELDS = (
+    "oda_sayisi",
+    "metrekare",
+    "bina_yasi",
+    "kat",
+    "arsa_metrekare",
+    "metrekare_fiyat",
+    "imar_durumu",
+    "arsa_tipi",
+    "isyeri_tipi",
+    "tesis_tipi",
+    "yatak_sayisi",
+    "otel_tipi",
+    "tip",
+    "one_cikan",
+    "yeni",
+)
+
+
+def _clean_optional_str(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return None if text in _MISSING_SENTINELS else text
+
+
+def _extract_details(data: dict[str, Any]) -> dict[str, Any]:
+    details: dict[str, Any] = {}
+    for field in _DETAIL_FIELDS:
+        val = data.get(field)
+        if not val:
+            continue
+        if isinstance(val, str):
+            cleaned = _clean_optional_str(val)
+            if cleaned is not None:
+                details[field] = cleaned
+        else:
+            details[field] = val
+    return details
+
+
 def _listing_url(data: dict[str, Any]) -> str | None:
     return data.get("ilan_linki") or data.get("ilan_url")
 
 
 def _listing_location_key(data: dict[str, Any]) -> _LocationKey:
-    il = data.get("il")
-    ilce = data.get("ilce")
-    mahalle = data.get("mahalle")
+    il = _clean_optional_str(data.get("il"))
+    ilce = _clean_optional_str(data.get("ilce"))
+    mahalle = _clean_optional_str(data.get("mahalle"))
 
-    if not il or il == "Belirtilmemiş":
+    if not il:
         # Fallback: lokasyon alanından parse et
         lokasyon = data.get("lokasyon", "")
         if lokasyon:
@@ -182,15 +226,15 @@ def _listing_location_key(data: dict[str, Any]) -> _LocationKey:
                 parts = [p.strip() for p in lokasyon.split("/")]
             else:
                 parts = [p.strip() for p in lokasyon.split(",")]
-            il = parts[0] if len(parts) > 0 else None
+            il = _clean_optional_str(parts[0]) if len(parts) > 0 else None
             if not ilce and len(parts) > 1:
-                ilce = parts[1]
+                ilce = _clean_optional_str(parts[1])
             if not mahalle and len(parts) > 2:
-                mahalle = parts[2]
+                mahalle = _clean_optional_str(parts[2])
     return (
-        (il or "").strip() or "Belirtilmemiş",
-        (ilce or "").strip() or None,
-        (mahalle or "").strip() or None,
+        il or "Belirtilmemiş",
+        _clean_optional_str(ilce),
+        _clean_optional_str(mahalle),
     )
 
 
@@ -208,27 +252,7 @@ def _new_listing(
     fiyat = parse_price(fiyat_text)
 
     # Kategoriye özel detayları çıkar
-    details = {}
-    detail_fields = [
-        "oda_sayisi",
-        "metrekare",
-        "bina_yasi",
-        "kat",
-        "arsa_metrekare",
-        "metrekare_fiyat",
-        "imar_durumu",
-        "arsa_tipi",
-        "isyeri_tipi",
-        "tesis_tipi",
-        "yatak_sayisi",
-        "otel_tipi",
-        "tip",
-        "one_cikan",
-        "yeni",
-    ]
-    for field in detail_fields:
-        if data.get(field):
-            details[field] = data[field]
+    details = _extract_details(data)
 
     # Ilan tarihini ayristir
     ilan_tarihi = None
@@ -252,7 +276,7 @@ def _new_listing(
     return Listing(
         baslik=data.get("baslik", "Başlık Yok"),
         fiyat=fiyat,
-        fiyat_text=str(fiyat_text) if fiyat_text else None,
+        fiyat_text=_clean_optional_str(fiyat_text),
         platform=platform,
         kategori=kategori,
         ilan_tipi=ilan_tipi,
@@ -260,7 +284,7 @@ def _new_listing(
         location=location,
         ilan_url=_listing_url(data),
         ilan_tarihi=ilan_tarihi,
-        emlak_ofisi=data.get("emlak_ofisi"),
+        emlak_ofisi=_clean_optional_str(data.get("emlak_ofisi")),
         resim_url=data.get("resim_url"),
         details=details if details else None,
         scrape_session_id=scrape_session_id,
@@ -339,9 +363,9 @@ def _update_listing(
         existing.baslik = new_baslik
     if new_fiyat is not None:
         existing.fiyat = new_fiyat
-        existing.fiyat_text = str(new_fiyat_text) if new_fiyat_text else None
+        existing.fiyat_text = _clean_optional_str(new_fiyat_text)
 
-    new_emlak_ofisi = data.get("emlak_ofisi")
+    new_emlak_ofisi = _clean_optional_str(data.get("emlak_ofisi"))
     if new_emlak_ofisi:
         existing.emlak_ofisi = new_emlak_ofisi
 
@@ -350,27 +374,7 @@ def _update_listing(
         existing.resim_url = new_resim_url
 
     # Detaylar varsa güncelle
-    new_details = {}
-    detail_fields = [
-        "oda_sayisi",
-        "metrekare",
-        "bina_yasi",
-        "kat",
-        "arsa_metrekare",
-        "metrekare_fiyat",
-        "imar_durumu",
-        "arsa_tipi",
-        "isyeri_tipi",
-        "tesis_tipi",
-        "yatak_sayisi",
-        "otel_tipi",
-        "tip",
-        "one_cikan",
-        "yeni",
-    ]
-    for field in detail_fields:
-        if data.get(field):
-            new_details[field] = data[field]
+    new_details = _extract_details(data)
 
     if new_details:
         existing.details = {**(existing.details or {}), **new_details}

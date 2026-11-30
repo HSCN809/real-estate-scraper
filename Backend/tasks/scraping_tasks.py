@@ -269,6 +269,12 @@ def scrape_hepsiemlak_task(
                     total_listings=total_listings,
                     new_listings=new_listings,
                     duplicate_listings=duplicate_listings,
+                    successful_pages=scraper.metrics.get("total_pages", 0)
+                    if scraper
+                    else 0,
+                    failed_pages_count=scraper.metrics.get("failed_requests", 0)
+                    if scraper
+                    else 0,
                 )
                 status = locals().get("_final_status", "failed")
                 error_msg = locals().get("_error_msg", None)
@@ -324,11 +330,9 @@ def scrape_emlakjet_task(
         db = get_db_session()
 
         # subtype_path'tan alt_kategori çıkar
-        alt_kategori = None
-        if subtype_path:
-            parts = subtype_path.strip("/").split("-")
-            if len(parts) >= 2:
-                alt_kategori = parts[-1].replace("-", "_")
+        from scrapers.emlakjet.subtype_fetcher import extract_subtype_id
+
+        alt_kategori = (extract_subtype_id(subtype_path) or None) if subtype_path else None
 
         # Veritabaninda kazima oturumu olustur
         scrape_session = crud.create_scrape_session(
@@ -421,6 +425,18 @@ def scrape_emlakjet_task(
                     db,
                     scrape_session.id,
                     total_listings=total_listings,
+                    new_listings=getattr(scraper, "new_listings_count", 0)
+                    if scraper
+                    else 0,
+                    duplicate_listings=getattr(scraper, "duplicate_count", 0)
+                    if scraper
+                    else 0,
+                    successful_pages=scraper.metrics.get("total_pages", 0)
+                    if scraper
+                    else 0,
+                    failed_pages_count=scraper.metrics.get("failed_requests", 0)
+                    if scraper
+                    else 0,
                 )
                 status = locals().get("_final_status", "failed")
                 error_msg = locals().get("_error_msg", None)

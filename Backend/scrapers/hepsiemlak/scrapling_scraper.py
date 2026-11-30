@@ -15,10 +15,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from core.config import get_hepsiemlak_config
 from core.selectors import get_common_selectors, get_selectors
+from core.task_status import TaskCancelled
 from utils.logger import TaskLogLayout, get_logger
 
 from scrapers.common.http_status import (
+    TR_ACCEPT_LANGUAGE_HEADERS,
     fetch_with_stealth_fallback,
+    is_bot_block_response,
     is_challenge_page,
     is_failed_http_response,
     response_http_status,
@@ -315,6 +318,8 @@ class HepsiemlakScraplingScraper:
         processed_pages: set[int] = set()
         collected_items: list[dict[str, Any]] = []
         location_count = 0
+        consecutive_empty_pages = 0
+        cancelled_exc: TaskCancelled | None = None
         outer = self
 
         self._log_location_start(location_name, location_url)
@@ -379,6 +384,10 @@ class HepsiemlakScraplingScraper:
                 concurrent_requests = mode_settings["concurrent_requests"]
                 download_delay = mode_settings["download_delay"]
                 max_blocked_retries = mode_settings["max_blocked_retries"]
+                autothrottle_enabled = True
+                autothrottle_start_delay = mode_settings["download_delay"]
+                autothrottle_max_delay = 15.0
+                autothrottle_block_backoff = 2.0
                 logging_level = logging.WARNING
 
                 def configure_sessions(self, manager):
@@ -386,6 +395,7 @@ class HepsiemlakScraplingScraper:
                         "default",
                         FetcherSession(
                             stealthy_headers=True,
+                            headers=TR_ACCEPT_LANGUAGE_HEADERS,
                             follow_redirects=True,
                             timeout=mode_settings["timeout_ms"] // 1000,
                             retries=mode_settings["retries"],
@@ -399,7 +409,10 @@ class HepsiemlakScraplingScraper:
                         AsyncStealthySession(
                             headless=outer.headless,
                             solve_cloudflare=True,
-                            disable_resources=True,
+                            google_search=False,
+                            locale="tr-TR",
+                            timezone_id="Europe/Istanbul",
+                            disable_resources=False,
                             timeout=stealth_timeout_ms,
                             network_idle=False,
                             max_pages=mode_settings["concurrent_requests"],
@@ -418,14 +431,25 @@ class HepsiemlakScraplingScraper:
                     )
 
                 async def retry_blocked_request(self, request, response):
-                    if switch_to_stealth(request, listing_results):
+                    if is_bot_block_response(response):
+                        if switch_to_stealth(request, listing_results):
+                            task_log.line(
+                                f"Engellendi, stealth ile tekrar deneniyor: {request.url}",
+                                level="warning",
+                            )
+                    else:
                         task_log.line(
-                            f"Engellendi, stealth ile tekrar deneniyor: {request.url}",
+                            f"Geçici sunucu hatası (HTTP {response_http_status(response)}), tekrar deneniyor: {request.url}",
                             level="warning",
                         )
                     return request
 
                 async def on_error(self, request, error):
+                    nonlocal cancelled_exc
+                    if isinstance(error, TaskCancelled):
+                        cancelled_exc = error
+                        self.pause()
+                        return
                     spider_errors.append(
                         {
                             "url": getattr(request, "url", ""),
@@ -493,20 +517,39 @@ class HepsiemlakScraplingScraper:
                         unchanged_count=unchanged_count,
                         location_name=location_name,
                     )
-                    nonlocal location_count
+                    nonlocal location_count, consecutive_empty_pages
                     processed_pages.add(current_page)
                     location_count += len(page_listings)
                     if outer._retain_listings:
                         collected_items.extend(page_listings)
 
-            HepsiemlakSpider().start()
+                    if not page_listings:
+                        consecutive_empty_pages += 1
+                        if consecutive_empty_pages >= 3:
+                            task_log.line(
+                                f"⚠️ {location_name}: Ardışık 3 boş sayfa, lokasyon taraması erken durduruluyor.",
+                                level="warning",
+                            )
+                            self.pause()
+                    else:
+                        consecutive_empty_pages = 0
+
+            spider_result = HepsiemlakSpider().start()
+            if cancelled_exc is not None:
+                raise cancelled_exc
+        else:
+            spider_result = None
         method_items = list(collected_items)
         method_items.sort(
             key=lambda item: (item.get("page", 1), item.get("ilan_linki", ""))
         )
+        blocked_dropped = (
+            getattr(getattr(spider_result, "stats", None), "blocked_requests_count", 0)
+            or 0
+        )
         self.metrics["total_pages"] += len(visited_pages)
         self.metrics["successful_requests"] += len(visited_pages)
-        self.metrics["failed_requests"] += len(spider_errors)
+        self.metrics["failed_requests"] += max(len(spider_errors), blocked_dropped)
 
         if location_count == 0:
             task_log.line(f"⚠️ {location_name} için ilan bulunamadı", level="warning")

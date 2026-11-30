@@ -75,4 +75,4 @@ ENV XDG_CACHE_HOME=/home/appuser/.cache
 ENV BREAKPAD_DUMP_LOCATION=/tmp/crashpad
 
 # Baslat: Celery worker (root olarak dizinleri hazırlar, appuser olarak çalışır)
-CMD ["sh", "-c", "mkdir -p /tmp/crashpad /tmp/scraper-logs && chmod 1777 /tmp/crashpad /tmp/scraper-logs && exec su -s /bin/sh appuser -c 'HOME=/home/appuser XDG_CACHE_HOME=/home/appuser/.cache PLAYWRIGHT_BROWSERS_PATH=/ms-playwright BREAKPAD_DUMP_LOCATION=/tmp/crashpad celery -A celery_app worker --loglevel=info --concurrency=${CELERY_WORKER_CONCURRENCY:-2} -Q scraping'"]
+CMD ["sh", "-c", "mkdir -p /tmp/crashpad /tmp/scraper-logs && chmod 1777 /tmp/crashpad /tmp/scraper-logs && exec su -s /bin/sh appuser -c 'HOME=/home/appuser XDG_CACHE_HOME=/home/appuser/.cache PLAYWRIGHT_BROWSERS_PATH=/ms-playwright BREAKPAD_DUMP_LOCATION=/tmp/crashpad celery -A celery_app worker --loglevel=info --concurrency=${CELERY_WORKER_CONCURRENCY:-1} -Q scraping'"]

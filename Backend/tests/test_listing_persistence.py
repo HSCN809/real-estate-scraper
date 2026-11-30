@@ -130,3 +130,26 @@ def test_batch_leaves_transaction_under_callers_control(db):
     db.rollback()
     assert db.scalar(select(func.count()).select_from(Listing)) == 0
     assert db.scalar(select(func.count()).select_from(Location)) == 0
+
+
+def test_missing_ascii_sentinel_cleaned_to_none(db):
+    row = {
+        "ilan_url": "https://example.invalid/sentinel-1",
+        "il": "İstanbul",
+        "ilce": "Belirtilmemis",
+        "mahalle": "Belirtilmemis",
+        "emlak_ofisi": "Belirtilmemis",
+        "oda_sayisi": "Belirtilmemis",
+        "metrekare": "120 m²",
+        "fiyat": "5.000.000 TL",
+    }
+    assert crud.upsert_listings(db, [row], "hepsiemlak", "konut", "satilik") == (1, 0, 0)
+    db.commit()
+
+    listing = db.scalar(select(Listing).where(Listing.ilan_url == row["ilan_url"]))
+    assert listing is not None
+    assert listing.location.il == "İstanbul"
+    assert listing.location.ilce is None
+    assert listing.location.mahalle is None
+    assert listing.emlak_ofisi is None
+    assert listing.details == {"metrekare": "120 m²"}

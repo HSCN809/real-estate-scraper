@@ -136,6 +136,14 @@ def _is_allowed_location_child(
 
     if "mahalle" in remainder:
         return False
+    if kind == "ilce":
+        if parent and not child.startswith(prefix):
+            return False
+        if remainder.endswith(("-koyu", "-beldesi")):
+            return False
+        if any(part in _EXCLUDED_LOCATION_SEGMENTS for part in remainder.split("-")):
+            return False
+        return bool(remainder)
     return "-" not in remainder
 
 
