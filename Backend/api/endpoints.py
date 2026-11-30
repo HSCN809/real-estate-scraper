@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from tasks.scraping_tasks import scrape_emlakjet_task, scrape_hepsiemlak_task
 
+from api.city_analytics import compute_city_analytics
 from api.schemas import (
     ActiveTasksResponse,
     ScrapeRequest,
@@ -358,9 +359,9 @@ def get_city_analytics(
 
     return results.cached_read(
         db,
-        "api_city_analytics",
+        "api_city_analytics_v2",
         (city_name, db_platform, db_category, db_listing_type, db_subtype),
-        lambda: crud.get_city_analytics(
+        lambda: compute_city_analytics(
             db,
             city_name=city_name,
             platform=db_platform,

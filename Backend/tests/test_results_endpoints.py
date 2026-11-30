@@ -296,3 +296,62 @@ def test_filtered_city_locations_cache_reuses_distinct_lookup(client):
     assert second.status_code == 200
     statements = [statement.upper() for statement, _ in client.app.state.sql_queries]
     assert not any("SELECT DISTINCT" in stmt for stmt in statements)
+
+
+def test_city_analytics_endpoint_and_enriched_insights(client):
+    from api.city_analytics import compute_city_analytics
+
+    resp = client.get("/api/v1/analytics/city/Ankara")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total_listings"] == 3
+    assert body["stats"]["median"] == 200.0
+    assert body["platform_counts"] == {"emlakjet": 3}
+    assert [d["name"] for d in body["district_stats"]] == ["Çankaya", "Keçiören"]
+    assert body["district_stats"][0]["count"] == 2
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        loc_a = Location(il="Adana", ilce="Çukurova")
+        loc_b = Location(il="Adana", ilce="Seyhan")
+        db.add_all([loc_a, loc_b])
+        db.flush()
+        samples = [
+            (loc_a, 20_000, {"metrekare": "100 m²", "oda_sayisi": "3 + 1"}, "hepsiemlak"),
+            (loc_a, 24_000, {"metrekare": "120", "oda_sayisi": "3+1"}, "emlakjet"),
+            (loc_a, 22_000, {"metrekare": "110 m²", "oda_sayisi": "2+1"}, "hepsiemlak"),
+            (loc_b, 26_000, {"metrekare": "100", "oda_sayisi": "2 + 1"}, "hepsiemlak"),
+            (loc_b, 28_000, {"metrekare": "100", "oda_sayisi": "3+1"}, "hepsiemlak"),
+            (loc_b, 25_000, {"metrekare": "100", "oda_sayisi": "1+1"}, "hepsiemlak"),
+            (loc_a, 23_000, {"metrekare": "115", "oda_sayisi": "3+1"}, "hepsiemlak"),
+            (loc_b, 30_000, {"metrekare": "120", "oda_sayisi": "Stüdyo (1+0)"}, "hepsiemlak"),
+            (loc_a, 500_000, {"metrekare": "200", "oda_sayisi": "4+1"}, "hepsiemlak"),
+        ]
+        for idx, (loc, price, details, plat) in enumerate(samples):
+            db.add(
+                Listing(
+                    baslik=f"Adana-{idx}",
+                    platform=plat,
+                    kategori="konut",
+                    ilan_tipi="kiralik",
+                    location_id=loc.id,
+                    fiyat=price,
+                    details=details,
+                    ilan_url=f"https://example.com/adana/{idx}",
+                )
+            )
+        db.commit()
+
+        enriched = compute_city_analytics(db, "adana")
+        assert enriched["total_listings"] == 9
+        assert enriched["m2_sample_count"] == 9
+        assert enriched["median_price_per_m2"] == 250.0
+        assert enriched["outlier_count"] == 1
+        assert enriched["histogram"][-1]["is_tail"] is True
+        assert enriched["histogram"][-1]["count"] == 1
+        assert enriched["room_stats"][0]["room_type"] == "3+1"
+        assert enriched["room_stats"][0]["count"] == 4
+        assert enriched["platform_counts"] == {"hepsiemlak": 8, "emlakjet": 1}
+
+    engine.dispose()
