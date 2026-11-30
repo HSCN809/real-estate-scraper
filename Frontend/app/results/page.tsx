@@ -353,54 +353,8 @@ export default function ResultsPage() {
         setCurrentPage(1);
     };
 
-    const mapLayout = viewMode === 'map';
     // isPending yalnızca ilk yüklemede true; Yenile'nin arka plan refetch'i isFetching ile görünür.
     const refreshing = activeResults.isFetching || facetsQuery.isFetching;
-    const kpiCardClass = 'border rounded-2xl p-5 flex flex-col justify-between gap-2';
-    const kpiCards = [
-        <article key="listings" className={`${kpiCardClass} bg-gradient-to-br from-blue-500/20 to-blue-600/10 border-blue-500/30`}>
-            <div className="flex items-center gap-3">
-                <div className="p-2 bg-blue-500/20 rounded-lg">
-                    <Database className="w-5 h-5 text-blue-400" aria-hidden="true" />
-                </div>
-                <span className="text-gray-400 text-sm">Toplam İlan</span>
-            </div>
-            <div className="text-3xl font-bold text-white" aria-label={`Toplam ilan sayısı: ${totalRecords.toLocaleString()}`}>
-                <CountUp to={totalRecords} duration={2} separator="." />
-            </div>
-        </article>,
-        <article key="cities" className={`${kpiCardClass} bg-gradient-to-br from-emerald-500/20 to-emerald-600/10 border-emerald-500/30`}>
-            <div className="flex items-center gap-3">
-                <div className="p-2 bg-emerald-500/20 rounded-lg">
-                    <MapPin className="w-5 h-5 text-emerald-400" aria-hidden="true" />
-                </div>
-                <span className="text-gray-400 text-sm">Şehir</span>
-            </div>
-            <div className="text-3xl font-bold text-white">
-                <CountUp to={uniqueCities} duration={1.5} delay={0.2} />
-            </div>
-        </article>,
-        <article key="files" className={`${kpiCardClass} bg-gradient-to-br from-purple-500/20 to-purple-600/10 border-purple-500/30`}>
-            <div className="flex items-center gap-3">
-                <div className="p-2 bg-purple-500/20 rounded-lg">
-                    <FileText className="w-5 h-5 text-purple-400" aria-hidden="true" />
-                </div>
-                <span className="text-gray-400 text-sm">Dosya</span>
-            </div>
-            <div className="text-3xl font-bold text-white">
-                <CountUp to={totalFiles} duration={1.5} delay={0.3} />
-            </div>
-        </article>,
-        <article key="last-scrape" className={`${kpiCardClass} bg-gradient-to-br from-amber-500/20 to-amber-600/10 border-amber-500/30`}>
-            <div className="flex items-center gap-3">
-                <div className="p-2 bg-amber-500/20 rounded-lg">
-                    <Calendar className="w-5 h-5 text-amber-400" aria-hidden="true" />
-                </div>
-                <span className="text-gray-400 text-sm">Son Tarama</span>
-            </div>
-            <time className="text-lg font-bold text-white truncate block">{latestDate}</time>
-        </article>,
-    ];
 
     return (
         <div className="relative min-h-screen bg-black">
@@ -534,21 +488,57 @@ export default function ResultsPage() {
                 </nav>
             </motion.div>
 
-            {!mapLayout && (
-                <motion.section variants={itemVariants} className="grid grid-cols-2 md:grid-cols-4 gap-4" aria-label="Özet istatistikler">
-                    {kpiCards}
-                </motion.section>
-            )}
+            {/* Özet İstatistikler */}
+            <motion.section variants={itemVariants} className="grid grid-cols-2 md:grid-cols-4 gap-4" aria-label="Özet istatistikler">
+                <article className="bg-gradient-to-br from-blue-500/20 to-blue-600/10 border border-blue-500/30 rounded-2xl p-5">
+                    <div className="flex items-center gap-3 mb-2">
+                        <div className="p-2 bg-blue-500/20 rounded-lg">
+                            <Database className="w-5 h-5 text-blue-400" aria-hidden="true" />
+                        </div>
+                        <span className="text-gray-400 text-sm">Toplam İlan</span>
+                    </div>
+                    <div className="text-3xl font-bold text-white" aria-label={`Toplam ilan sayısı: ${totalRecords.toLocaleString()}`}>
+                        <CountUp to={totalRecords} duration={2} separator="." />
+                    </div>
+                </article>
 
-            {/* Harita görünümünde KPI'lar haritanın iki yanında; xl altında haritanın üstünde 2x2 */}
-            <div className={mapLayout ? 'grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)_220px]' : undefined}>
-            {mapLayout && (
-                <motion.section variants={itemVariants} className="grid grid-cols-2 xl:grid-cols-1 xl:grid-rows-2 gap-4" aria-label="Özet istatistikler">
-                    {kpiCards.slice(0, 2)}
-                </motion.section>
-            )}
+                <article className="bg-gradient-to-br from-emerald-500/20 to-emerald-600/10 border border-emerald-500/30 rounded-2xl p-5">
+                    <div className="flex items-center gap-3 mb-2">
+                        <div className="p-2 bg-emerald-500/20 rounded-lg">
+                            <MapPin className="w-5 h-5 text-emerald-400" aria-hidden="true" />
+                        </div>
+                        <span className="text-gray-400 text-sm">Şehir</span>
+                    </div>
+                    <div className="text-3xl font-bold text-white">
+                        <CountUp to={uniqueCities} duration={1.5} delay={0.2} />
+                    </div>
+                </article>
+
+                <article className="bg-gradient-to-br from-purple-500/20 to-purple-600/10 border border-purple-500/30 rounded-2xl p-5">
+                    <div className="flex items-center gap-3 mb-2">
+                        <div className="p-2 bg-purple-500/20 rounded-lg">
+                            <FileText className="w-5 h-5 text-purple-400" aria-hidden="true" />
+                        </div>
+                        <span className="text-gray-400 text-sm">Dosya</span>
+                    </div>
+                    <div className="text-3xl font-bold text-white">
+                        <CountUp to={totalFiles} duration={1.5} delay={0.3} />
+                    </div>
+                </article>
+
+                <article className="bg-gradient-to-br from-amber-500/20 to-amber-600/10 border border-amber-500/30 rounded-2xl p-5">
+                    <div className="flex items-center gap-3 mb-2">
+                        <div className="p-2 bg-amber-500/20 rounded-lg">
+                            <Calendar className="w-5 h-5 text-amber-400" aria-hidden="true" />
+                        </div>
+                        <span className="text-gray-400 text-sm">Son Tarama</span>
+                    </div>
+                    <time className="text-lg font-bold text-white truncate block">{latestDate}</time>
+                </article>
+            </motion.section>
+
             {/* İçerik */}
-            <motion.main className="min-h-[400px] min-w-0 order-last xl:order-none" variants={containerVariants} initial="show" animate="show" aria-live="polite">
+            <motion.main className="min-h-[400px]" variants={containerVariants} initial="show" animate="show" aria-live="polite">
                 {loading ? (
                     <div className="flex flex-col items-center justify-center py-20 gap-4">
                         <div className="w-12 h-12 border-4 border-blue-500/30 border-t-blue-500 rounded-full animate-spin"></div>
@@ -1026,12 +1016,6 @@ export default function ResultsPage() {
                     </motion.section>
                 )}
             </motion.main>
-            {mapLayout && (
-                <motion.section variants={itemVariants} className="grid grid-cols-2 xl:grid-cols-1 xl:grid-rows-2 gap-4" aria-label="Dosya ve tarama özeti">
-                    {kpiCards.slice(2)}
-                </motion.section>
-            )}
-            </div>
 
             {/* Temizleme Onay Modalı */}
             <AnimatePresence>

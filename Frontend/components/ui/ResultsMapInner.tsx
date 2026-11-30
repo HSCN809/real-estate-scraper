@@ -221,13 +221,11 @@ export default function ResultsMapInner({
     // SVG projeksiyon
     const { pathGenerator, width, height } = useMemo(() => {
         const w = 900;
-        const h = 450;
-        const projection = geoMercator()
-            .center([35, 39])
-            .scale(2200)
-            .translate([w / 2, h / 2]);
+        const h = 400;
+        const collection = { type: 'FeatureCollection', features: geoData } as GeoJSON.FeatureCollection;
+        const projection = geoMercator().fitExtent([[8, 8], [w - 8, h - 8]], collection);
         return { pathGenerator: geoPath().projection(projection), width: w, height: h };
-    }, []);
+    }, [geoData]);
 
     const provincePaths = useMemo(
         () =>
