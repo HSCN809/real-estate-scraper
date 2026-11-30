@@ -13,6 +13,8 @@ export function ClientLayout({ children }: { children: ReactNode }) {
     const pathname = usePathname();
     const isPublicPage = publicRoutes.includes(pathname);
     const isDashboard = pathname === '/';
+    // Scraper sayfası aktif taramayı kendi içinde gösterir; yüzen panel orada tekrar olur.
+    const isScraper = pathname === '/scraper';
 
     // Homepage için AuthGuard olmadan tam ekran
     if (pathname === '/homepage') {
@@ -37,13 +39,13 @@ export function ClientLayout({ children }: { children: ReactNode }) {
 
                 {/* Ana İçerik Alanı */}
                 <div className="min-h-screen relative z-10 pt-16">
-                    <main className={isDashboard ? '' : 'p-4 lg:p-6 pt-8'}>
+                    <main className={isDashboard || isScraper ? '' : 'p-4 lg:p-6 pt-8'}>
                         {children}
                     </main>
                 </div>
             </div>
             {/* Global İlerleme Paneli */}
-            <ProgressPanel />
+            {!isScraper && <ProgressPanel />}
         </AuthGuard>
     );
 }

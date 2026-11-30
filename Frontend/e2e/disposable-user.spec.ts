@@ -12,8 +12,8 @@ test('disposable user can open the app and queue one HepsiEmlak page', async ({ 
   await page.getByRole('button', { name: 'Giriş Yap' }).click();
   await expect(page.getByText(username).first()).toBeVisible({ timeout: 20_000 });
 
-  await page.goto('/scraper/hepsiemlak');
-  await expect(page.getByRole('heading', { name: 'HepsiEmlak' })).toBeVisible();
+  await page.goto('/scraper?platform=hepsiemlak');
+  await expect(page.getByRole('button', { name: 'HepsiEmlak', pressed: true })).toBeVisible();
   await page.getByRole('spinbutton', { name: 'Maksimum Sayfa' }).fill('1');
   await page.getByRole('button', { name: 'Haritadan Şehir Seç' }).click();
   const bayburt = page.locator('#bayburt path');

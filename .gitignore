@@ -111,3 +111,4 @@ graphify-out/
 .graphify_*
 sifre.txt   
 .playwright-mcp/
+.impeccable/
