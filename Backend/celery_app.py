@@ -24,8 +24,8 @@ celery_app.conf.update(
     # Gorev calistirma ayarlari
     task_acks_late=True,  # Görev tamamlandıktan sonra onayla
     task_reject_on_worker_lost=True,  # Worker çökerse yeniden dene
-    task_time_limit=7200,  # 2 saatlik kesin limit
-    task_soft_time_limit=6900,  # Duzgun kapatma icin yumusak limit
+    task_time_limit=43200,  # 12 saatlik kesin limit
+    task_soft_time_limit=42600,  # Duzgun kapatma icin yumusak limit (11s 50dk)
     # Worker ayarları
     worker_prefetch_multiplier=1,  # Ayni anda tek gorev (kazima yogun kaynak kullanir)
     worker_concurrency=int(os.getenv("CELERY_WORKER_CONCURRENCY", "1")),

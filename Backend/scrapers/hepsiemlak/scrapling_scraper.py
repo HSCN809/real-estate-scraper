@@ -14,16 +14,18 @@ from scrapling.spiders import Request, Response, Spider
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from core.config import get_hepsiemlak_config
+from core.scrape_checkpoint import normalize_checkpoint_location
 from core.selectors import get_common_selectors, get_selectors
 from core.task_status import TaskCancelled
 from utils.logger import TaskLogLayout, get_logger
 
 from scrapers.common.http_status import (
-    TR_ACCEPT_LANGUAGE_HEADERS,
+    ScraperSessionState,
     fetch_with_stealth_fallback,
     is_bot_block_response,
     is_challenge_page,
     is_failed_http_response,
+    record_failed_page,
     response_http_status,
     switch_to_stealth,
 )
@@ -31,8 +33,10 @@ from scrapers.common.http_status import (
 from .listings import extract_listings_from_html, extract_total_pages
 from .persist import save_listings_to_db
 from .urls import (
+    build_district_url,
     build_location_url,
     build_page_url,
+    load_province_districts,
     normalize_location_slug,
     page_number_from_url,
 )
@@ -57,6 +61,8 @@ SPIDER_SESSION_CONFIG: dict[str, dict[str, Any]] = {
 
 class HepsiemlakScraplingScraper:
     """HepsiEmlak platformu icin Scrapling tabanli scraper."""
+
+    CITY_SPLIT_PAGE_THRESHOLD = 100
 
     def __init__(
         self,
@@ -88,6 +94,8 @@ class HepsiemlakScraplingScraper:
 
         self.db = None
         self.scrape_session_id = None
+        self.checkpoint_store = None
+        self._session_state = ScraperSessionState()
         self.total_scraped_count = 0
         self.new_listings_count = 0
         self.duplicate_count = 0
@@ -125,7 +133,16 @@ class HepsiemlakScraplingScraper:
     def _get_city_url(self, city: str) -> str:
         return self._build_location_url(city)
 
-    def _get_district_url(self, district: str) -> str:
+    def _get_district_url(self, district: str, city: str | None = None) -> str:
+        if city:
+            return build_district_url(
+                city,
+                district,
+                listing_type=self.listing_type,
+                category=self.category,
+                subtype_path=self.subtype_path,
+                categories=self.base_config.categories,
+            )
         return self._build_location_url(district)
 
     @staticmethod
@@ -146,6 +163,7 @@ class HepsiemlakScraplingScraper:
             retries=settings["retries"],
             retry_delay=settings["retry_delay"],
             stealth_timeout_ms=SPIDER_SESSION_CONFIG["stealth"]["timeout_ms"],
+            session_state=self._session_state,
         )
 
     def fetch_page(self, url: str) -> Selector | None:
@@ -276,6 +294,28 @@ class HepsiemlakScraplingScraper:
 
         return city_progress_callback
 
+    @staticmethod
+    def _make_sub_progress_callback(
+        parent_callback, current_idx: int, total_count: int
+    ):
+        def sub_callback(msg, current=None, total=None, progress=None):
+            if not parent_callback:
+                return
+            local_pct = progress if progress is not None else 0
+            scaled = int(
+                ((current_idx - 1 + local_pct / 100) / max(1, total_count)) * 100
+            )
+            parent_callback(msg, current=current, total=total, progress=scaled)
+
+        return sub_callback
+
+    def _find_province_districts(self, city_name: str) -> list[str]:
+        target_slug = self._normalize_text(city_name)
+        for province, districts in load_province_districts().items():
+            if self._normalize_text(province) == target_slug:
+                return districts
+        return []
+
     def _resolve_page_limit(
         self, detected_total_pages: int | None, requested_max_pages: int | None
     ) -> int:
@@ -309,11 +349,14 @@ class HepsiemlakScraplingScraper:
         city: str | None = None,
         district: str | None = None,
         progress_callback=None,
+        prefetched_first_page: Selector | None = None,
     ) -> list[dict[str, Any]]:
         mode_settings: dict[str, Any] = SPIDER_SESSION_CONFIG["fetcher"]
         stealth_timeout_ms: int = SPIDER_SESSION_CONFIG["stealth"]["timeout_ms"]
         listing_results = self.common_selectors.get("listing_results")
         spider_errors: list[dict[str, str]] = []
+        blocked_attempts: dict[str, str] = {}
+        recorded_failed_urls: set[str] = set()
         visited_pages: set[int] = set()
         processed_pages: set[int] = set()
         collected_items: list[dict[str, Any]] = []
@@ -323,7 +366,11 @@ class HepsiemlakScraplingScraper:
         outer = self
 
         self._log_location_start(location_name, location_url)
-        seed_page = self._fetch_spider_seed_page(location_url)
+        seed_page = (
+            prefetched_first_page
+            if prefetched_first_page is not None
+            else self._fetch_spider_seed_page(location_url)
+        )
         pages_to_scrape = self._resolve_page_limit(
             self.get_total_pages(seed_page) if seed_page else None,
             max_pages,
@@ -376,6 +423,25 @@ class HepsiemlakScraplingScraper:
         if target_urls:
             logging.getLogger("scrapling").setLevel(logging.ERROR)
             logging.getLogger("scrapling.spiders").setLevel(logging.ERROR)
+            pending_urls = iter(target_urls)
+
+            def _record_spider_failure(failed_url: str, error_text: str) -> None:
+                if not failed_url or failed_url in recorded_failed_urls:
+                    return
+                recorded_failed_urls.add(failed_url)
+                record_failed_page(
+                    url=failed_url,
+                    page_number=outer._get_page_number(failed_url),
+                    city=city,
+                    district=district,
+                    error=error_text,
+                    max_pages=pages_to_scrape,
+                    listing_type=outer.listing_type,
+                    category=outer.category,
+                    subtype_path=outer.subtype_path,
+                    db=outer.db,
+                    scrape_session_id=outer.scrape_session_id,
+                )
 
             class HepsiemlakSpider(Spider):
                 name = f"hepsiemlak_fetcher_{outer._normalize_text(location_name)}"
@@ -395,7 +461,7 @@ class HepsiemlakScraplingScraper:
                         "default",
                         FetcherSession(
                             stealthy_headers=True,
-                            headers=TR_ACCEPT_LANGUAGE_HEADERS,
+                            headers=outer._session_state.build_headers(),
                             follow_redirects=True,
                             timeout=mode_settings["timeout_ms"] // 1000,
                             retries=mode_settings["retries"],
@@ -420,18 +486,51 @@ class HepsiemlakScraplingScraper:
                         lazy=True,
                     )
 
+                def _make_request(self, url: str) -> Request:
+                    if outer._session_state.prefer_stealth:
+                        req = Request(url, sid="stealth", callback=self.parse)
+                        if listing_results:
+                            req._session_kwargs["wait_selector"] = listing_results
+                        return req
+                    return Request(url, sid="default", callback=self.parse)
+
+                def _pop_next_request(self) -> Request | None:
+                    if cancelled_exc is not None or consecutive_empty_pages >= 3:
+                        return None
+                    next_url = next(pending_urls, None)
+                    return self._make_request(next_url) if next_url else None
+
+                async def _enqueue_next(self) -> None:
+                    req = self._pop_next_request()
+                    if req is not None and getattr(self, "_engine", None) is not None:
+                        await self._engine.scheduler.enqueue(req)
+
                 async def start_requests(self):
-                    sid = self._session_manager.default_session_id
-                    for url in self.start_urls:
-                        yield Request(url, sid=sid, callback=self.parse)
+                    for _ in range(max(1, self.concurrent_requests)):
+                        next_url = next(pending_urls, None)
+                        if not next_url:
+                            break
+                        yield self._make_request(next_url)
 
                 async def is_blocked(self, response):
-                    return await super().is_blocked(response) or is_challenge_page(
+                    blocked = await super().is_blocked(response) or is_challenge_page(
                         response.body
                     )
+                    if (
+                        blocked
+                        and getattr(getattr(response, "request", None), "_retry_count", 0)
+                        >= self.max_blocked_retries
+                    ):
+                        await self._enqueue_next()
+                    return blocked
 
                 async def retry_blocked_request(self, request, response):
+                    status = response_http_status(response)
+                    blocked_attempts[getattr(request, "url", "")] = (
+                        f"HTTP {status} (engellendi)"
+                    )
                     if is_bot_block_response(response):
+                        outer._session_state.mark_stealth()
                         if switch_to_stealth(request, listing_results):
                             task_log.line(
                                 f"Engellendi, stealth ile tekrar deneniyor: {request.url}",
@@ -439,7 +538,7 @@ class HepsiemlakScraplingScraper:
                             )
                     else:
                         task_log.line(
-                            f"Geçici sunucu hatası (HTTP {response_http_status(response)}), tekrar deneniyor: {request.url}",
+                            f"Geçici sunucu hatası (HTTP {status}), tekrar deneniyor: {request.url}",
                             level="warning",
                         )
                     return request
@@ -450,38 +549,50 @@ class HepsiemlakScraplingScraper:
                         cancelled_exc = error
                         self.pause()
                         return
+                    failed_url = getattr(request, "url", "")
+                    error_text = f"{type(error).__name__}: {error}"
                     spider_errors.append(
                         {
-                            "url": getattr(request, "url", ""),
+                            "url": failed_url,
                             "sid": getattr(request, "sid", ""),
-                            "error": f"{type(error).__name__}: {error}",
+                            "error": error_text,
                         }
                     )
+                    _record_spider_failure(failed_url, error_text)
                     task_log.line(
-                        f"{outer.scraping_method} request error: {request.url} -> {type(error).__name__}: {error}",
+                        f"{outer.scraping_method} request error: {request.url} -> {error_text}",
                         level="warning",
                     )
+                    await self._enqueue_next()
 
                 async def parse(self, response: Response):
-                    if False:
-                        yield None
+                    outer._session_state.update_cookies(response)
                     status = response_http_status(response)
                     if status >= 400:
+                        failed_url = getattr(response, "url", "")
+                        error_text = f"HTTP {status}"
                         spider_errors.append(
                             {
-                                "url": getattr(response, "url", ""),
-                                "error": f"HTTP {status}",
+                                "url": failed_url,
+                                "error": error_text,
                             }
                         )
+                        _record_spider_failure(failed_url, error_text)
                         task_log.line(
                             f"{outer.scraping_method} blocked: {response.url} -> HTTP {status}",
                             level="warning",
                         )
+                        next_req = self._pop_next_request()
+                        if next_req is not None:
+                            yield next_req
                         return
 
                     current_page = outer._get_page_number(response.url)
                     visited_pages.add(current_page)
                     if current_page in processed_pages:
+                        next_req = self._pop_next_request()
+                        if next_req is not None:
+                            yield next_req
                         return
 
                     done_pages = len(processed_pages) + 1
@@ -531,12 +642,23 @@ class HepsiemlakScraplingScraper:
                                 level="warning",
                             )
                             self.pause()
+                            return
                     else:
                         consecutive_empty_pages = 0
+
+                    next_req = self._pop_next_request()
+                    if next_req is not None:
+                        yield next_req
 
             spider_result = HepsiemlakSpider().start()
             if cancelled_exc is not None:
                 raise cancelled_exc
+            for failed_url, error_text in blocked_attempts.items():
+                if (
+                    outer._get_page_number(failed_url) not in processed_pages
+                    and failed_url not in recorded_failed_urls
+                ):
+                    _record_spider_failure(failed_url, error_text)
         else:
             spider_result = None
         method_items = list(collected_items)
@@ -567,6 +689,7 @@ class HepsiemlakScraplingScraper:
         city: str | None = None,
         district: str | None = None,
         progress_callback=None,
+        prefetched_first_page: Selector | None = None,
     ) -> list[dict[str, Any]]:
         return self._scrape_location_with_spider(
             location_name=location_name,
@@ -575,7 +698,51 @@ class HepsiemlakScraplingScraper:
             city=city,
             district=district,
             progress_callback=progress_callback,
+            prefetched_first_page=prefetched_first_page,
         )
+
+    def _scrape_districts_for_city(
+        self,
+        *,
+        city: str,
+        districts: list[str],
+        max_pages: int | None,
+        city_callback,
+        all_listings: list[dict[str, Any]],
+    ) -> dict[str, list[dict[str, Any]]]:
+        district_results: dict[str, list[dict[str, Any]]] = {}
+        for district_idx, district in enumerate(districts, 1):
+            district_key = normalize_checkpoint_location(city, district)
+            district_callback = self._make_sub_progress_callback(
+                city_callback, district_idx, len(districts)
+            )
+            if self.checkpoint_store and self.checkpoint_store.is_completed(
+                district_key
+            ):
+                task_log.line(
+                    f"⏭️ Checkpoint: {city} / {district} daha önce tamamlandı, atlanıyor."
+                )
+                district_callback(
+                    f"{district} atlandı (checkpoint)", progress=100
+                )
+                continue
+
+            district_listings = self._scrape_location(
+                location_name=f"{district} ({district_idx}/{len(districts)})",
+                location_url=self._get_district_url(district, city),
+                max_pages=max_pages,
+                city=city,
+                district=district,
+                progress_callback=district_callback,
+            )
+            if district_listings:
+                district_results[district] = district_listings
+                all_listings.extend(district_listings)
+            if self.checkpoint_store:
+                self.checkpoint_store.mark_completed(district_key)
+            if district_idx < len(districts):
+                time.sleep(random.SystemRandom().uniform(1, 3))
+        return district_results
 
     def _run_scraping(
         self, max_pages: int | None, progress_callback=None
@@ -608,37 +775,66 @@ class HepsiemlakScraplingScraper:
             city_callback = self._make_city_progress_callback(
                 progress_callback, city_idx, total_cities, city
             )
+            city_key = normalize_checkpoint_location(city)
+            if self.checkpoint_store and self.checkpoint_store.is_completed(city_key):
+                task_log.line(
+                    f"⏭️ Checkpoint: {city} daha önce tamamlandı, atlanıyor."
+                )
+                city_callback(f"{city} atlandı (checkpoint)", progress=100)
+                continue
 
             if self.selected_districts and city in self.selected_districts:
-                district_results: dict[str, list[dict[str, Any]]] = {}
-                districts = self.selected_districts[city]
-                for district_idx, district in enumerate(districts, 1):
-                    district_listings = self._scrape_location(
-                        location_name=f"{district} ({district_idx}/{len(districts)})",
-                        location_url=self._get_district_url(district),
-                        max_pages=max_pages,
-                        city=city,
-                        district=district,
-                        progress_callback=city_callback,
-                    )
-                    if district_listings:
-                        district_results[district] = district_listings
-                        all_listings.extend(district_listings)
-                    if district_idx < len(districts):
-                        time.sleep(random.SystemRandom().uniform(1, 3))
+                district_results = self._scrape_districts_for_city(
+                    city=city,
+                    districts=self.selected_districts[city],
+                    max_pages=max_pages,
+                    city_callback=city_callback,
+                    all_listings=all_listings,
+                )
                 if district_results:
                     all_results[city] = district_results
             else:
-                city_listings = self._scrape_location(
-                    location_name=city,
-                    location_url=self._get_city_url(city),
-                    max_pages=max_pages,
-                    city=city,
-                    progress_callback=city_callback,
-                )
-                if city_listings:
-                    all_results[city] = city_listings
-                    all_listings.extend(city_listings)
+                city_url = self._get_city_url(city)
+                seed_page = None
+                split_districts: list[str] = []
+                if max_pages is None or max_pages <= 0:
+                    seed_page = self._fetch_spider_seed_page(city_url)
+                    if (
+                        seed_page is not None
+                        and self.get_total_pages(seed_page)
+                        > self.CITY_SPLIT_PAGE_THRESHOLD
+                    ):
+                        split_districts = self._find_province_districts(city)
+
+                if split_districts:
+                    task_log.line(
+                        f"🏙️ {city} > {self.CITY_SPLIT_PAGE_THRESHOLD} sayfa tespit edildi, "
+                        f"{len(split_districts)} ilçeye bölünerek taranıyor..."
+                    )
+                    district_results = self._scrape_districts_for_city(
+                        city=city,
+                        districts=split_districts,
+                        max_pages=max_pages,
+                        city_callback=city_callback,
+                        all_listings=all_listings,
+                    )
+                    if district_results:
+                        all_results[city] = district_results
+                else:
+                    city_listings = self._scrape_location(
+                        location_name=city,
+                        location_url=city_url,
+                        max_pages=max_pages,
+                        city=city,
+                        progress_callback=city_callback,
+                        prefetched_first_page=seed_page,
+                    )
+                    if city_listings:
+                        all_results[city] = city_listings
+                        all_listings.extend(city_listings)
+
+            if self.checkpoint_store:
+                self.checkpoint_store.mark_completed(city_key)
 
             if city_idx < total_cities:
                 time.sleep(random.SystemRandom().uniform(2, 4))

@@ -134,6 +134,7 @@ def scrape_hepsiemlak_task(
     cities: list[str],
     districts: dict[str, list[str]] | None,
     max_pages: int = 50,
+    resume: bool = True,
 ):
     """Celery worker'da calisan HepsiEmlak kazima gorevi."""
     task_id = self.request.id
@@ -152,6 +153,7 @@ def scrape_hepsiemlak_task(
 
     # Dongusel import'lari onlemek ve dogru baslatmayi saglamak icin burada import et
     from core.failed_pages_tracker import failed_pages_tracker
+    from core.scrape_checkpoint import ScrapeCheckpointStore
     from database import crud
     from database.connection import get_db_session
 
@@ -164,6 +166,15 @@ def scrape_hepsiemlak_task(
 
         # Basarisiz sayfa takipcisini sifirla
         failed_pages_tracker.reset()
+
+        checkpoint_store = ScrapeCheckpointStore(
+            platform="hepsiemlak",
+            listing_type=listing_type,
+            category=category,
+            subtype_path=subtype_path,
+        )
+        if not resume:
+            checkpoint_store.clear()
 
         # subtype_path'tan alt_kategori çıkar
         alt_kategori = None
@@ -199,9 +210,10 @@ def scrape_hepsiemlak_task(
             headless=True,
         )
 
-        # Veritabanı oturumunu ayarla
+        # Veritabanı oturumunu ve checkpoint'i ayarla
         scraper.db = db
         scraper.scrape_session_id = scrape_session.id
+        scraper.checkpoint_store = checkpoint_store
 
         logger.info(f"[Task {task_id}] Starting scraping API call")
 
@@ -216,6 +228,7 @@ def scrape_hepsiemlak_task(
         finally:
             reset_task_ui_log_sink(sink_token)
 
+        checkpoint_store.clear()
         _final_status = "completed"
         total_listings = _listing_count(scraper)
 
@@ -239,9 +252,9 @@ def scrape_hepsiemlak_task(
 
     except SoftTimeLimitExceeded:
         logger.error(f"[Task {task_id}] Task exceeded time limit")
-        progress_manager.fail("Zaman limiti aşıldı")
+        progress_manager.fail("Zaman limiti aşıldı, tamamlanan lokasyonlar kaydedildi.")
         _final_status = "failed"
-        _error_msg = "Zaman limiti aşıldı"
+        _error_msg = "Zaman limiti aşıldı (kısmi ilerleme kaydedildi)"
         raise
 
     except Exception as e:
@@ -262,6 +275,10 @@ def scrape_hepsiemlak_task(
                 duplicate_listings = (
                     getattr(scraper, "duplicate_count", 0) if scraper else 0
                 )
+                failed_pages_count = max(
+                    scraper.metrics.get("failed_requests", 0) if scraper else 0,
+                    failed_pages_tracker.get_failed_count(),
+                )
 
                 crud.update_scrape_session(
                     db,
@@ -272,9 +289,7 @@ def scrape_hepsiemlak_task(
                     successful_pages=scraper.metrics.get("total_pages", 0)
                     if scraper
                     else 0,
-                    failed_pages_count=scraper.metrics.get("failed_requests", 0)
-                    if scraper
-                    else 0,
+                    failed_pages_count=failed_pages_count,
                 )
                 status = locals().get("_final_status", "failed")
                 error_msg = locals().get("_error_msg", None)
@@ -306,6 +321,7 @@ def scrape_emlakjet_task(
     districts: dict[str, list[str]] | None,
     max_listings: int = 0,
     max_pages: int | None = None,
+    resume: bool = True,
 ):
     """Celery worker'da calisan EmlakJet kazima gorevi."""
     task_id = self.request.id
@@ -319,6 +335,8 @@ def scrape_emlakjet_task(
         platform="emlakjet",
     )
 
+    from core.failed_pages_tracker import failed_pages_tracker
+    from core.scrape_checkpoint import ScrapeCheckpointStore
     from database import crud
     from database.connection import get_db_session
 
@@ -328,6 +346,16 @@ def scrape_emlakjet_task(
 
     try:
         db = get_db_session()
+        failed_pages_tracker.reset()
+
+        checkpoint_store = ScrapeCheckpointStore(
+            platform="emlakjet",
+            listing_type=listing_type,
+            category=category,
+            subtype_path=subtype_path,
+        )
+        if not resume:
+            checkpoint_store.clear()
 
         # subtype_path'tan alt_kategori çıkar
         from scrapers.emlakjet.subtype_fetcher import extract_subtype_id
@@ -360,9 +388,10 @@ def scrape_emlakjet_task(
             headless=True,
         )
 
-        # Veritabanı oturumunu kazıyıcıya ayarla
+        # Veritabanı oturumunu ve checkpoint'i kazıyıcıya ayarla
         scraper.db = db
         scraper.scrape_session_id = scrape_session.id
+        scraper.checkpoint_store = checkpoint_store
 
         from utils.logger import reset_task_ui_log_sink, set_task_ui_log_sink
 
@@ -378,6 +407,7 @@ def scrape_emlakjet_task(
         finally:
             reset_task_ui_log_sink(sink_token)
 
+        checkpoint_store.clear()
         _final_status = "completed"
 
         total_listings = _listing_count(scraper)
@@ -402,9 +432,9 @@ def scrape_emlakjet_task(
 
     except SoftTimeLimitExceeded:
         logger.error(f"[Task {task_id}] Task exceeded time limit")
-        progress_manager.fail("Zaman limiti aşıldı")
+        progress_manager.fail("Zaman limiti aşıldı, tamamlanan lokasyonlar kaydedildi.")
         _final_status = "failed"
-        _error_msg = "Zaman limiti aşıldı"
+        _error_msg = "Zaman limiti aşıldı (kısmi ilerleme kaydedildi)"
         raise
 
     except Exception as e:
@@ -420,6 +450,10 @@ def scrape_emlakjet_task(
         try:
             if scrape_session and db:
                 total_listings = _listing_count(scraper)
+                failed_pages_count = max(
+                    scraper.metrics.get("failed_requests", 0) if scraper else 0,
+                    failed_pages_tracker.get_failed_count(),
+                )
 
                 crud.update_scrape_session(
                     db,
@@ -434,9 +468,7 @@ def scrape_emlakjet_task(
                     successful_pages=scraper.metrics.get("total_pages", 0)
                     if scraper
                     else 0,
-                    failed_pages_count=scraper.metrics.get("failed_requests", 0)
-                    if scraper
-                    else 0,
+                    failed_pages_count=failed_pages_count,
                 )
                 status = locals().get("_final_status", "failed")
                 error_msg = locals().get("_error_msg", None)

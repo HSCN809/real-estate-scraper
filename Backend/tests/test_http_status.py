@@ -1,4 +1,5 @@
 from scrapers.common.http_status import (
+    ScraperSessionState,
     is_bot_block_response,
     is_failed_http_response,
     response_http_status,
@@ -29,3 +30,18 @@ def test_bot_block_response_separates_cf_from_plain_5xx():
     assert not is_bot_block_response(_Resp(status=502, body=b"Bad Gateway"))
     assert not is_bot_block_response(_Resp(status=503, body=b"Service Unavailable"))
     assert not is_bot_block_response(_Resp(status=504, body=b"Gateway Timeout"))
+
+
+def test_session_state_tracks_sticky_stealth_and_cookies():
+    state = ScraperSessionState()
+    assert not state.prefer_stealth
+    assert "Cookie" not in state.build_headers()
+
+    state.update_cookies(_Resp(cookies={"cf_clearance": "abc123", "__cf_bm": "xyz"}))
+    headers = state.build_headers()
+    assert "cf_clearance=abc123" in headers["Cookie"]
+    assert "__cf_bm=xyz" in headers["Cookie"]
+    assert "tr-TR" in headers["Accept-Language"]
+
+    state.mark_stealth()
+    assert state.prefer_stealth

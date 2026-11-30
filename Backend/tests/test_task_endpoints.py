@@ -208,3 +208,49 @@ def test_cancel_task_rejects_finished_task(monkeypatch):
     response = client.post("/api/v1/tasks/task-1/cancel")
 
     assert response.status_code == 409
+
+
+def test_scrape_emlakjet_passes_max_listings_resume_and_resolves_all_cities(monkeypatch):
+    client, _store = create_test_client(monkeypatch)
+    dummy_task = DummyTaskCallable()
+    monkeypatch.setattr(endpoints, "scrape_emlakjet_task", dummy_task)
+
+    response = client.post(
+        "/api/v1/scrape/emlakjet",
+        json={
+            "listing_type": "satilik",
+            "category": "konut",
+            "max_listings": 250,
+            "resume": False,
+        },
+    )
+
+    assert response.status_code == 200
+    kwargs = dummy_task.calls[0]["kwargs"]
+    assert kwargs["max_listings"] == 250
+    assert kwargs["resume"] is False
+    assert len(kwargs["cities"]) == 81
+
+
+def test_scrape_hepsiemlak_allows_empty_cities_and_validates_districts(monkeypatch):
+    client, _store = create_test_client(monkeypatch)
+    dummy_task = DummyTaskCallable()
+    monkeypatch.setattr(endpoints, "scrape_hepsiemlak_task", dummy_task)
+
+    ok_resp = client.post(
+        "/api/v1/scrape/hepsiemlak",
+        json={"listing_type": "satilik", "category": "konut", "cities": []},
+    )
+    assert ok_resp.status_code == 200
+    assert len(dummy_task.calls[0]["kwargs"]["cities"]) == 81
+
+    bad_resp = client.post(
+        "/api/v1/scrape/hepsiemlak",
+        json={
+            "listing_type": "satilik",
+            "category": "konut",
+            "cities": ["Ankara"],
+            "districts": {"İstanbul": ["Kadıköy"]},
+        },
+    )
+    assert bad_resp.status_code == 400

@@ -173,21 +173,55 @@ def get_subtypes(listing_type: str, category: str, platform: str = "hepsiemlak")
     return {"subtypes": subtypes, "cached": True}
 
 
+def _get_all_provinces() -> list[str]:
+    index_path = DISTRICTS_DIR / "index.json"
+    if not index_path.exists():
+        return []
+    try:
+        data = json.loads(index_path.read_text(encoding="utf-8"))
+        return sorted(data.keys()) if isinstance(data, dict) else []
+    except Exception as exc:
+        logger.warning("İl listesi okunamadı (%s): %s", index_path, exc)
+        return []
+
+
+def _resolve_and_validate_scrape_locations(
+    cities: list[str] | None,
+    districts: dict[str, list[str]] | None,
+) -> tuple[list[str], dict[str, list[str]] | None]:
+    resolved_cities = list(cities) if cities else _get_all_provinces()
+    if not resolved_cities:
+        raise HTTPException(status_code=400, detail="En az bir şehir seçmelisiniz")
+
+    if districts:
+        for city in districts:
+            if city not in resolved_cities:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"İlçe seçilen şehir ({city}) şehir listesinde yok",
+                )
+    return resolved_cities, districts
+
+
 @router.post("/scrape/emlakjet", response_model=ScrapeStartResponse)
 def scrape_emlakjet(
     request: ScrapeRequest, current_user: Any = Depends(get_current_user)
 ):
     """Celery ile EmlakJet tarama görevi başlat."""
+    resolved_cities, resolved_districts = _resolve_and_validate_scrape_locations(
+        request.cities, request.districts
+    )
     task_status = _enqueue_scrape_task(
         scrape_emlakjet_task,
         kwargs={
             "listing_type": request.listing_type,
             "category": request.category,
             "subtype_path": request.subtype_path,
-            "cities": request.cities,
-            "districts": request.districts,
-            "max_listings": 0,
+            "cities": resolved_cities,
+            "districts": resolved_districts,
+            "max_listings": request.max_listings or 0,
             "max_pages": request.max_pages,
+            "resume": request.resume,
         },
         message="EmlakJet taraması sıraya alındı.",
         platform="emlakjet",
@@ -206,16 +240,9 @@ def scrape_hepsiemlak(
     request: ScrapeRequest, current_user: Any = Depends(get_current_user)
 ):
     """Celery ile HepsiEmlak tarama görevi başlat."""
-    if not request.cities:
-        raise HTTPException(status_code=400, detail="En az bir şehir seçmelisiniz")
-
-    if request.districts:
-        for city in request.districts:
-            if city not in request.cities:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"İlçe seçilen şehir ({city}) şehir listesinde yok",
-                )
+    resolved_cities, resolved_districts = _resolve_and_validate_scrape_locations(
+        request.cities, request.districts
+    )
 
     task_status = _enqueue_scrape_task(
         scrape_hepsiemlak_task,
@@ -223,9 +250,10 @@ def scrape_hepsiemlak(
             "listing_type": request.listing_type,
             "category": request.category,
             "subtype_path": request.subtype_path,
-            "cities": request.cities,
-            "districts": request.districts,
+            "cities": resolved_cities,
+            "districts": resolved_districts,
             "max_pages": request.max_pages,
+            "resume": request.resume,
         },
         message="HepsiEmlak taraması sıraya alındı.",
         platform="hepsiemlak",

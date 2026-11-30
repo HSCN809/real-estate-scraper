@@ -2,9 +2,10 @@
 
 import hashlib
 import json
+import logging
 import re
 from collections import Counter
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any, cast
 
 from core.task_status import (
@@ -16,9 +17,11 @@ from core.task_status import (
 from sqlalchemy import and_, case, func, select, true, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
-from utils.timezone import format_istanbul, latest_datetime, now_utc_naive
+from utils.timezone import format_istanbul, latest_datetime, now_istanbul, now_utc_naive
 
 from .models import FailedPage, Listing, Location, PriceHistory, ScrapeSession
+
+logger = logging.getLogger(__name__)
 
 # ============== Hash Yardımcıları ==============
 
@@ -89,14 +92,14 @@ def get_or_create_location(
 
     # Yeni olustur
     location = Location(il=il, ilce=ilce, mahalle=mahalle)
-    db.add(location)
-
     try:
-        db.flush()  # Commit etmeden ID al
+        with db.begin_nested():
+            db.add(location)
+            db.flush()
+        return location
     except IntegrityError:
-        db.rollback()
         # Yaris durumu - yeni olusturulani getir
-        location = (
+        return (
             db.query(Location)
             .filter(
                 Location.il == il,
@@ -105,8 +108,6 @@ def get_or_create_location(
             )
             .first()
         )
-
-    return location
 
 
 def get_all_cities(db: Session) -> list[str]:
@@ -130,13 +131,108 @@ def get_districts_by_city(db: Session, city: str) -> list[str]:
 # ============== İlan CRUD ==============
 
 
+_TURKISH_MONTHS = {
+    "ocak": 1,
+    "oca": 1,
+    "subat": 2,
+    "şubat": 2,
+    "sub": 2,
+    "şub": 2,
+    "mart": 3,
+    "mar": 3,
+    "nisan": 4,
+    "nis": 4,
+    "mayis": 5,
+    "mayıs": 5,
+    "may": 5,
+    "haziran": 6,
+    "haz": 6,
+    "temmuz": 7,
+    "tem": 7,
+    "agustos": 8,
+    "ağustos": 8,
+    "agu": 8,
+    "ağu": 8,
+    "eylul": 9,
+    "eylül": 9,
+    "eyl": 9,
+    "ekim": 10,
+    "eki": 10,
+    "kasim": 11,
+    "kasım": 11,
+    "kas": 11,
+    "aralik": 12,
+    "aralık": 12,
+    "ara": 12,
+}
+_TR_DATE_MONTH_RE = re.compile(r"^(\d{1,2})\s+([a-zçğıöşü]+)\s+(\d{4})$")
+
+
+def parse_listing_date(value: Any) -> date | None:
+    """Türkçe tarih metnini (Bugün, Dün, '28 Kasım 2026', %d-%m-%Y vb.) ayrıştır."""
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+
+    text = " ".join(str(value).strip().split())
+    if not text:
+        return None
+    lowered = text.lower()
+    if lowered in {"bugün", "bugun"}:
+        return now_istanbul().date()
+    if lowered in {"dün", "dun"}:
+        return now_istanbul().date() - timedelta(days=1)
+
+    for fmt in (
+        "%Y-%m-%d",
+        "%d.%m.%Y",
+        "%d/%m/%Y",
+        "%d-%m-%Y",
+        "%Y-%m-%d %H:%M:%S",
+    ):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+
+    match = _TR_DATE_MONTH_RE.match(lowered)
+    if match:
+        day_s, month_name, year_s = match.groups()
+        month = _TURKISH_MONTHS.get(month_name)
+        if month:
+            try:
+                return date(int(year_s), month, int(day_s))
+            except ValueError:
+                return None
+    return None
+
+
+def detect_currency(price_str: Any) -> str:
+    """Fiyat metnindeki para birimini tespit et (varsayılan TRY)."""
+    if not price_str:
+        return "TRY"
+    upper = str(price_str).upper()
+    if "USD" in upper or "$" in upper:
+        return "USD"
+    if "EUR" in upper or "€" in upper:
+        return "EUR"
+    if "GBP" in upper or "£" in upper:
+        return "GBP"
+    return "TRY"
+
+
 def parse_price(price_str: str) -> float | None:
-    """Türkçe fiyat metnini float'a çevir"""
+    """Türkçe TL fiyat metnini float'a çevir; dövizli fiyatlarda None döner."""
     if not price_str or str(price_str).strip().lower() in [
         "belirtilmemiş",
         "belirtilmemis",
         "",
     ]:
+        return None
+    if detect_currency(price_str) != "TRY":
         return None
 
     try:
@@ -250,24 +346,15 @@ def _new_listing(
     # Fiyati ayristir
     fiyat_text = data.get("fiyat", "")
     fiyat = parse_price(fiyat_text)
+    currency = detect_currency(fiyat_text)
 
     # Kategoriye özel detayları çıkar
     details = _extract_details(data)
+    if currency != "TRY":
+        details["para_birimi"] = currency
 
     # Ilan tarihini ayristir
-    ilan_tarihi = None
-    if data.get("ilan_tarihi"):
-        try:
-            # Yaygın formatları dene
-            date_str = str(data["ilan_tarihi"]).strip()
-            for fmt in ["%Y-%m-%d", "%d.%m.%Y", "%d/%m/%Y", "%Y-%m-%d %H:%M:%S"]:
-                try:
-                    ilan_tarihi = datetime.strptime(date_str, fmt).date()
-                    break
-                except ValueError:
-                    continue
-        except Exception:  # nosec
-            pass
+    ilan_tarihi = parse_listing_date(data.get("ilan_tarihi"))
 
     # İçerik hash'i hesapla
     content_hash = compute_content_hash(data)
@@ -306,16 +393,18 @@ def create_listing(
     if ilan_url and db.query(Listing).filter(Listing.ilan_url == ilan_url).first():
         return None, False
 
+    if not db.in_transaction():
+        db.begin()
     location = get_or_create_location(db, *_listing_location_key(data))
     listing = _new_listing(
         data, location, platform, kategori, ilan_tipi, alt_kategori, scrape_session_id
     )
-    db.add(listing)
     try:
-        db.flush()
+        with db.begin_nested():
+            db.add(listing)
+            db.flush()
         return listing, True
     except IntegrityError:
-        db.rollback()
         return None, False
 
 
@@ -328,19 +417,26 @@ def _update_listing(
     # Mevcut ilan bulundu - yeni hash hesapla
     new_content_hash = compute_content_hash(data)
     new_fiyat_text = data.get("fiyat", "")
+    new_fiyat_text_clean = _clean_optional_str(new_fiyat_text)
     new_fiyat = parse_price(new_fiyat_text)
+    new_currency = detect_currency(new_fiyat_text)
 
     # Fiyat degisikligi kontrolu
     price_changed = False
     old_price = existing.fiyat
     if new_fiyat is not None and existing.fiyat != new_fiyat:
         price_changed = True
+    fx_text_changed = (
+        new_currency != "TRY"
+        and new_fiyat_text_clean is not None
+        and existing.fiyat_text != new_fiyat_text_clean
+    )
 
     # Hash kullanarak icerik degisikligi kontrolu
     content_changed = existing.content_hash != new_content_hash
 
     # Degisiklik yoksa ORM guncellemesini ve updated_at yazimini atla
-    if not price_changed and not content_changed:
+    if not price_changed and not fx_text_changed and not content_changed:
         return "unchanged"
 
     # Uygunsa fiyat degisikligini kaydet
@@ -363,7 +459,10 @@ def _update_listing(
         existing.baslik = new_baslik
     if new_fiyat is not None:
         existing.fiyat = new_fiyat
-        existing.fiyat_text = _clean_optional_str(new_fiyat_text)
+        existing.fiyat_text = new_fiyat_text_clean
+    elif fx_text_changed:
+        existing.fiyat = None
+        existing.fiyat_text = new_fiyat_text_clean
 
     new_emlak_ofisi = _clean_optional_str(data.get("emlak_ofisi"))
     if new_emlak_ofisi:
@@ -375,6 +474,8 @@ def _update_listing(
 
     # Detaylar varsa güncelle
     new_details = _extract_details(data)
+    if new_currency != "TRY":
+        new_details["para_birimi"] = new_currency
 
     if new_details:
         existing.details = {**(existing.details or {}), **new_details}
@@ -490,52 +591,81 @@ def upsert_listings(
             db, list(dict.fromkeys(keys_by_index.values()))
         )
 
-        unchanged_session_updates: list[Listing] = []
-        for index, (data, url) in enumerate(zip(batch, urls)):
-            listing = existing.get(url) if url else None
-            if listing is not None:
-                status = _update_listing(db, listing, data, scrape_session_id)
-                counts[status] += 1
-                if (
-                    status == "unchanged"
-                    and scrape_session_id is not None
-                    and listing.scrape_session_id != scrape_session_id
-                    and listing.id is not None
-                ):
-                    unchanged_session_updates.append(listing)
-                continue
+        try:
+            unchanged_session_updates: list[Listing] = []
+            batch_counts: Counter[str] = Counter()
+            for index, (data, url) in enumerate(zip(batch, urls)):
+                listing = existing.get(url) if url else None
+                if listing is not None:
+                    status = _update_listing(db, listing, data, scrape_session_id)
+                    batch_counts[status] += 1
+                    if (
+                        status == "unchanged"
+                        and scrape_session_id is not None
+                        and listing.scrape_session_id != scrape_session_id
+                        and listing.id is not None
+                    ):
+                        unchanged_session_updates.append(listing)
+                    continue
 
-            key = keys_by_index[index]
-            location = locations.get(key)
-            if location is None:
-                city, district, neighborhood = key
-                location = Location(il=city, ilce=district, mahalle=neighborhood)
-                locations[key] = location
-            listing = _new_listing(
-                data,
-                location,
-                platform,
-                kategori,
-                ilan_tipi,
-                alt_kategori,
-                scrape_session_id,
-            )
-            db.add(listing)
-            if url:
-                existing[url] = listing
-            counts["created"] += 1
+                key = keys_by_index[index]
+                location = locations.get(key)
+                if location is None:
+                    city, district, neighborhood = key
+                    location = Location(il=city, ilce=district, mahalle=neighborhood)
+                    locations[key] = location
+                listing = _new_listing(
+                    data,
+                    location,
+                    platform,
+                    kategori,
+                    ilan_tipi,
+                    alt_kategori,
+                    scrape_session_id,
+                )
+                db.add(listing)
+                if url:
+                    existing[url] = listing
+                batch_counts["created"] += 1
 
-        db.flush()
-        if unchanged_session_updates:
-            # Tek toplu UPDATE ile scrape_session_id guncelle (updated_at bozulmaz)
-            target_ids = list({item.id for item in unchanged_session_updates})
-            db.execute(
-                update(Listing)
-                .where(Listing.id.in_(target_ids))
-                .values(scrape_session_id=scrape_session_id)
+            db.flush()
+            if unchanged_session_updates:
+                # Tek toplu UPDATE ile scrape_session_id guncelle (updated_at bozulmaz)
+                target_ids = list({item.id for item in unchanged_session_updates})
+                db.execute(
+                    update(Listing)
+                    .where(Listing.id.in_(target_ids))
+                    .values(scrape_session_id=scrape_session_id)
+                )
+                for item in unchanged_session_updates:
+                    db.expire(item, ["scrape_session_id"])
+            counts += batch_counts
+        except IntegrityError as exc:
+            logger.warning(
+                "Batch upsert IntegrityError, satır bazlı kurtarma başlatılıyor: %s",
+                exc,
             )
-            for item in unchanged_session_updates:
-                db.expire(item, ["scrape_session_id"])
+            db.rollback()
+            for data in batch:
+                try:
+                    _item, status = upsert_listing(
+                        db,
+                        data,
+                        platform,
+                        kategori,
+                        ilan_tipi,
+                        alt_kategori,
+                        scrape_session_id,
+                    )
+                    if status in {"created", "updated", "unchanged"}:
+                        counts[status] += 1
+                except IntegrityError as row_exc:
+                    db.rollback()
+                    logger.warning(
+                        "Tekil satır IntegrityError, atlandı (%s): %s",
+                        _listing_url(data),
+                        row_exc,
+                    )
 
     if counts["created"] or counts["updated"]:
         from .results import invalidate_results_cache

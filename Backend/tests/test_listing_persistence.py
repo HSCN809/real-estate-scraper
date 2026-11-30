@@ -3,6 +3,8 @@
 import os
 import sys
 
+from datetime import date, timedelta
+
 import pytest
 from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.orm import Session
@@ -10,7 +12,15 @@ from sqlalchemy.orm import Session
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from database import crud
-from database.models import Base, Listing, Location, PriceHistory, ScrapeSession
+from database.models import (
+    Base,
+    FailedPage,
+    Listing,
+    Location,
+    PriceHistory,
+    ScrapeSession,
+)
+from utils.timezone import now_istanbul
 from scrapers.emlakjet.persist import save_listings_to_db as save_emlakjet
 from scrapers.hepsiemlak.persist import save_listings_to_db as save_hepsiemlak
 
@@ -153,3 +163,101 @@ def test_missing_ascii_sentinel_cleaned_to_none(db):
     assert listing.location.mahalle is None
     assert listing.emlak_ofisi is None
     assert listing.details == {"metrekare": "120 m²"}
+
+
+def test_turkish_dates_and_foreign_currency_prices(db):
+    today = now_istanbul().date()
+    rows = [
+        {
+            "ilan_url": "https://example.invalid/tr-date-1",
+            "il": "İstanbul",
+            "fiyat": "250.000 USD",
+            "ilan_tarihi": "Bugün",
+        },
+        {
+            "ilan_url": "https://example.invalid/tr-date-2",
+            "il": "Antalya",
+            "fiyat": "€ 420.000",
+            "ilan_tarihi": "Dün",
+        },
+        {
+            "ilan_url": "https://example.invalid/tr-date-3",
+            "il": "Muğla",
+            "fiyat": "350.000 £",
+            "ilan_tarihi": "28 Kasım 2026",
+        },
+        {
+            "ilan_url": "https://example.invalid/tr-date-4",
+            "il": "İzmir",
+            "fiyat": "4.500.000 TL",
+            "ilan_tarihi": "28-11-2026",
+        },
+    ]
+    assert crud.upsert_listings(db, rows, "hepsiemlak", "konut", "satilik") == (4, 0, 0)
+    db.commit()
+
+    by_url = {
+        row.ilan_url: row
+        for row in db.scalars(select(Listing)).all()
+    }
+    assert by_url[rows[0]["ilan_url"]].ilan_tarihi == today
+    assert by_url[rows[0]["ilan_url"]].fiyat is None
+    assert by_url[rows[0]["ilan_url"]].fiyat_text == "250.000 USD"
+    assert by_url[rows[0]["ilan_url"]].details == {"para_birimi": "USD"}
+
+    assert by_url[rows[1]["ilan_url"]].ilan_tarihi == today - timedelta(days=1)
+    assert by_url[rows[1]["ilan_url"]].fiyat is None
+    assert by_url[rows[1]["ilan_url"]].details == {"para_birimi": "EUR"}
+
+    assert by_url[rows[2]["ilan_url"]].ilan_tarihi == date(2026, 11, 28)
+    assert by_url[rows[2]["ilan_url"]].fiyat is None
+    assert by_url[rows[2]["ilan_url"]].details == {"para_birimi": "GBP"}
+
+    assert by_url[rows[3]["ilan_url"]].ilan_tarihi == date(2026, 11, 28)
+    assert by_url[rows[3]["ilan_url"]].fiyat == 4500000.0
+    assert by_url[rows[3]["ilan_url"]].details is None
+
+
+def test_upsert_listings_recovers_from_integrity_error_without_dropping_batch(db):
+    bad_row = {
+        "ilan_url": "https://example.invalid/bad-row",
+        "il": "Ankara",
+        "baslik": None,  # NOT NULL constraint tetikler
+    }
+    good_row = {
+        "ilan_url": "https://example.invalid/good-row",
+        "il": "Ankara",
+        "baslik": "Geçerli İlan",
+        "fiyat": "3.000.000 TL",
+    }
+    created, updated, unchanged = crud.upsert_listings(
+        db, [good_row, bad_row], "emlakjet", "konut", "satilik"
+    )
+    assert (created, updated, unchanged) == (1, 0, 0)
+    db.commit()
+
+    saved = db.scalars(select(Listing)).all()
+    assert len(saved) == 1
+    assert saved[0].ilan_url == good_row["ilan_url"]
+
+
+def test_create_failed_page_persists_record(db):
+    session = crud.create_scrape_session(
+        db, platform="hepsiemlak", kategori="konut", ilan_tipi="satilik"
+    )
+    db.commit()
+    failed = crud.create_failed_page(
+        db,
+        scrape_session_id=session.id,
+        url="https://www.hepsiemlak.com/istanbul-satilik?page=99",
+        page_number=99,
+        city="İstanbul",
+        district=None,
+        error_message="HTTP 429 (engellendi)",
+    )
+    db.commit()
+    row = db.scalars(select(FailedPage)).one()
+    assert row.id == failed.id
+    assert row.scrape_session_id == session.id
+    assert row.page_number == 99
+    assert row.error_message == "HTTP 429 (engellendi)"

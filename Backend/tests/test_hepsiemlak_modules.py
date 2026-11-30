@@ -1,6 +1,8 @@
+from core.config import get_hepsiemlak_config
 from scrapers.hepsiemlak.filters import extract_subtype_slug_from_url, matches_filters
 from scrapers.hepsiemlak.listings import extract_listings_from_html, extract_total_pages
 from scrapers.hepsiemlak.urls import (
+    build_district_url,
     build_location_url,
     build_page_url,
     normalize_location_slug,
@@ -53,6 +55,34 @@ def test_hepsiemlak_url_builder():
         == "https://www.hepsiemlak.com/istanbul-satilik?page=3"
     )
     assert page_number_from_url("https://www.hepsiemlak.com/istanbul-satilik?page=8") == 8
+
+
+def test_hepsiemlak_district_url_prefix_for_ambiguous_names():
+    # Tekil ilçeler il öneki olmadan çalışır
+    assert (
+        build_district_url("İstanbul", "Kadıköy", "satilik")
+        == "https://www.hepsiemlak.com/kadikoy-satilik"
+    )
+    # Ortak ilçe adları ve Merkez il öneki alır
+    categories = get_hepsiemlak_config().categories
+    assert (
+        build_district_url(
+            "Antalya", "Kemer", "satilik", category="arsa", categories=categories
+        )
+        == "https://www.hepsiemlak.com/antalya-kemer-satilik/arsa"
+    )
+    assert (
+        build_district_url("Konya", "Ereğli", "satilik")
+        == "https://www.hepsiemlak.com/konya-eregli-satilik"
+    )
+    assert (
+        build_district_url("Bolu", "Merkez", "satilik")
+        == "https://www.hepsiemlak.com/bolu-merkez-satilik"
+    )
+    assert (
+        build_district_url("Bolu", "Bolu Merkez", "satilik")
+        == "https://www.hepsiemlak.com/bolu-merkez-satilik"
+    )
 
 
 def test_hepsiemlak_filters():

@@ -15,16 +15,18 @@ from scrapling.spiders import Request, Response, Spider
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from core.config import get_emlakjet_config
+from core.scrape_checkpoint import normalize_checkpoint_location
 from core.selectors import get_common_selectors, get_selectors
 from core.task_status import TaskCancelled
 from utils.logger import TaskLogLayout, get_logger
 
 from scrapers.common.http_status import (
-    TR_ACCEPT_LANGUAGE_HEADERS,
+    ScraperSessionState,
     fetch_with_stealth_fallback,
     is_bot_block_response,
     is_challenge_page,
     is_failed_http_response,
+    record_failed_page,
     response_http_status,
     switch_to_stealth,
 )
@@ -99,6 +101,8 @@ class EmlakJetScraplingScraper:
 
         self.db = None
         self.scrape_session_id = None
+        self.checkpoint_store = None
+        self._session_state = ScraperSessionState()
         self.all_listings: list[dict[str, Any]] = []
         self.total_scraped_count = 0
         self.new_listings_count = 0
@@ -161,6 +165,7 @@ class EmlakJetScraplingScraper:
             retries=settings["retries"],
             retry_delay=settings["retry_delay"],
             stealth_timeout_ms=SPIDER_SESSION_CONFIG["stealth"]["timeout_ms"],
+            session_state=self._session_state,
         )
 
     def fetch_page(self, url: str) -> Selector | None:
@@ -401,6 +406,8 @@ class EmlakJetScraplingScraper:
         stealth_timeout_ms: int = SPIDER_SESSION_CONFIG["stealth"]["timeout_ms"]
         listing_selector = self.common_selectors.get("listing_container")
         spider_errors: list[dict[str, str]] = []
+        blocked_attempts: dict[str, str] = {}
+        recorded_failed_urls: set[str] = set()
         visited_pages: set[int] = set()
         processed_pages: set[int] = set()
         collected_items: list[dict[str, Any]] = []
@@ -473,6 +480,25 @@ class EmlakJetScraplingScraper:
 
         logging.getLogger("scrapling").setLevel(logging.ERROR)
         logging.getLogger("scrapling.spiders").setLevel(logging.ERROR)
+        pending_urls = iter(target_urls)
+
+        def _record_spider_failure(failed_url: str, error_text: str) -> None:
+            if not failed_url or failed_url in recorded_failed_urls:
+                return
+            recorded_failed_urls.add(failed_url)
+            record_failed_page(
+                url=failed_url,
+                page_number=outer._get_page_number(failed_url),
+                city=city,
+                district=district,
+                error=error_text,
+                max_pages=pages_to_scrape,
+                listing_type=outer.listing_type,
+                category=outer.category,
+                subtype_path=outer.subtype_path,
+                db=outer.db,
+                scrape_session_id=outer.scrape_session_id,
+            )
 
         class EmlakjetSpider(Spider):
             name = f"emlakjet_fetcher_{outer._normalize_text(location_name).replace(' ', '-')}"
@@ -492,7 +518,7 @@ class EmlakJetScraplingScraper:
                     "default",
                     FetcherSession(
                         stealthy_headers=True,
-                        headers=TR_ACCEPT_LANGUAGE_HEADERS,
+                        headers=outer._session_state.build_headers(),
                         follow_redirects=True,
                         timeout=mode_settings["timeout_ms"] // 1000,
                         retries=mode_settings["retries"],
@@ -517,18 +543,55 @@ class EmlakJetScraplingScraper:
                     lazy=True,
                 )
 
+            def _make_request(self, url: str) -> Request:
+                if outer._session_state.prefer_stealth:
+                    req = Request(url, sid="stealth", callback=self.parse)
+                    if listing_selector:
+                        req._session_kwargs["wait_selector"] = listing_selector
+                    return req
+                return Request(url, sid="default", callback=self.parse)
+
+            def _pop_next_request(self) -> Request | None:
+                if (
+                    cancelled_exc is not None
+                    or consecutive_empty_pages >= 3
+                    or outer._is_listing_limit_reached()
+                ):
+                    return None
+                next_url = next(pending_urls, None)
+                return self._make_request(next_url) if next_url else None
+
+            async def _enqueue_next(self) -> None:
+                req = self._pop_next_request()
+                if req is not None and getattr(self, "_engine", None) is not None:
+                    await self._engine.scheduler.enqueue(req)
+
             async def start_requests(self):
-                sid = self._session_manager.default_session_id
-                for url in self.start_urls:
-                    yield Request(url, sid=sid, callback=self.parse)
+                for _ in range(max(1, self.concurrent_requests)):
+                    next_url = next(pending_urls, None)
+                    if not next_url:
+                        break
+                    yield self._make_request(next_url)
 
             async def is_blocked(self, response):
-                return await super().is_blocked(response) or is_challenge_page(
+                blocked = await super().is_blocked(response) or is_challenge_page(
                     response.body
                 )
+                if (
+                    blocked
+                    and getattr(getattr(response, "request", None), "_retry_count", 0)
+                    >= self.max_blocked_retries
+                ):
+                    await self._enqueue_next()
+                return blocked
 
             async def retry_blocked_request(self, request, response):
+                status = response_http_status(response)
+                blocked_attempts[getattr(request, "url", "")] = (
+                    f"HTTP {status} (engellendi)"
+                )
                 if is_bot_block_response(response):
+                    outer._session_state.mark_stealth()
                     if switch_to_stealth(request, listing_selector):
                         task_log.line(
                             f"Engellendi, stealth ile tekrar deneniyor: {request.url}",
@@ -536,7 +599,7 @@ class EmlakJetScraplingScraper:
                         )
                 else:
                     task_log.line(
-                        f"Geçici sunucu hatası (HTTP {response_http_status(response)}), tekrar deneniyor: {request.url}",
+                        f"Geçici sunucu hatası (HTTP {status}), tekrar deneniyor: {request.url}",
                         level="warning",
                     )
                 return request
@@ -547,38 +610,50 @@ class EmlakJetScraplingScraper:
                     cancelled_exc = error
                     self.pause()
                     return
+                failed_url = getattr(request, "url", "")
+                error_text = f"{type(error).__name__}: {error}"
                 spider_errors.append(
                     {
-                        "url": getattr(request, "url", ""),
+                        "url": failed_url,
                         "sid": getattr(request, "sid", ""),
-                        "error": f"{type(error).__name__}: {error}",
+                        "error": error_text,
                     }
                 )
+                _record_spider_failure(failed_url, error_text)
                 task_log.line(
-                    f"{outer.scraping_method} request error: {request.url} -> {type(error).__name__}: {error}",
+                    f"{outer.scraping_method} request error: {request.url} -> {error_text}",
                     level="warning",
                 )
+                await self._enqueue_next()
 
             async def parse(self, response: Response):
-                if False:
-                    yield None
+                outer._session_state.update_cookies(response)
                 status = response_http_status(response)
                 if status >= 400:
+                    failed_url = getattr(response, "url", "")
+                    error_text = f"HTTP {status}"
                     spider_errors.append(
                         {
-                            "url": getattr(response, "url", ""),
-                            "error": f"HTTP {status}",
+                            "url": failed_url,
+                            "error": error_text,
                         }
                     )
+                    _record_spider_failure(failed_url, error_text)
                     task_log.line(
                         f"{outer.scraping_method} blocked: {response.url} -> HTTP {status}",
                         level="warning",
                     )
+                    next_req = self._pop_next_request()
+                    if next_req is not None:
+                        yield next_req
                     return
 
                 current_page = outer._get_page_number(response.url)
                 visited_pages.add(current_page)
                 if current_page in processed_pages:
+                    next_req = self._pop_next_request()
+                    if next_req is not None:
+                        yield next_req
                     return
                 if outer._is_listing_limit_reached():
                     return
@@ -634,12 +709,23 @@ class EmlakJetScraplingScraper:
                             level="warning",
                         )
                         self.pause()
+                        return
                 else:
                     consecutive_empty_pages = 0
+
+                next_req = self._pop_next_request()
+                if next_req is not None:
+                    yield next_req
 
         spider_result = EmlakjetSpider().start() if target_urls else None
         if cancelled_exc is not None:
             raise cancelled_exc
+        for failed_url, error_text in blocked_attempts.items():
+            if (
+                outer._get_page_number(failed_url) not in processed_pages
+                and failed_url not in recorded_failed_urls
+            ):
+                _record_spider_failure(failed_url, error_text)
         method_items = list(collected_items)
         method_items.sort(
             key=lambda item: (item.get("page", 1), item.get("ilan_url", ""))
@@ -735,6 +821,21 @@ class EmlakJetScraplingScraper:
 
         return callback
 
+    @staticmethod
+    def _make_sub_progress_callback(
+        parent_callback, current_idx: int, total_count: int
+    ):
+        def sub_callback(msg, current=None, total=None, progress=None):
+            if not parent_callback:
+                return
+            local_pct = progress if progress is not None else 0
+            scaled = int(
+                ((current_idx - 1 + local_pct / 100) / max(1, total_count)) * 100
+            )
+            parent_callback(msg, current=current, total=total, progress=scaled)
+
+        return sub_callback
+
     def _requested_districts_for(self, province_name: str) -> list[str] | None:
         normalized_province = self._normalize_text(province_name)
         for city_name, district_names in (self.selected_districts or {}).items():
@@ -811,6 +912,15 @@ class EmlakJetScraplingScraper:
             if self._is_listing_limit_reached():
                 stopped = True
                 break
+            city_key = normalize_checkpoint_location(province_name)
+            if self.checkpoint_store and self.checkpoint_store.is_completed(city_key):
+                task_log.line(
+                    f"⏭️ Checkpoint: {province_name} daha önce tamamlandı, atlanıyor."
+                )
+                province_callback(
+                    f"{province_name} atlandı (checkpoint)", progress=100
+                )
+                continue
             if prov_idx > 1:
                 self._sleep_between_locations()
 
@@ -839,6 +949,8 @@ class EmlakJetScraplingScraper:
                 )
                 if not should_skip:
                     scrape_stats[province_name] = {"(il seviyesi)": new_count}
+                if self.checkpoint_store and not self._is_listing_limit_reached():
+                    self.checkpoint_store.mark_completed(city_key)
                 continue
             task_log.section(
                 f"🏙️ IL {prov_idx}/{len(provinces)}: {province_name} (Toplam Ilan: {province_count})"
@@ -847,6 +959,8 @@ class EmlakJetScraplingScraper:
             if province_count == 0:
                 task_log.line(f"⏭️ {province_name} → 0 ilan, il atlanıyor.")
                 province_callback(f"{province_name} atlandı (0 ilan)", progress=100)
+                if self.checkpoint_store:
+                    self.checkpoint_store.mark_completed(city_key)
                 continue
 
             requested_districts = self._requested_districts_for(province_name)
@@ -871,6 +985,8 @@ class EmlakJetScraplingScraper:
                 )
                 if not should_skip:
                     scrape_stats[province_name] = {"(il seviyesi)": new_count}
+                if self.checkpoint_store and not self._is_listing_limit_reached():
+                    self.checkpoint_store.mark_completed(city_key)
                 continue
 
             district_list = parse_location_options(
@@ -895,6 +1011,8 @@ class EmlakJetScraplingScraper:
                 )
                 if not should_skip:
                     scrape_stats[province_name] = {"(il seviyesi)": new_count}
+                if self.checkpoint_store and not self._is_listing_limit_reached():
+                    self.checkpoint_store.mark_completed(city_key)
                 self._sleep_between_locations()
                 continue
 
@@ -914,6 +1032,22 @@ class EmlakJetScraplingScraper:
                 if self._is_listing_limit_reached():
                     stopped = True
                     break
+                district_key = normalize_checkpoint_location(
+                    province_name, district_name
+                )
+                district_callback = self._make_sub_progress_callback(
+                    province_callback, district_idx + 1, len(district_list)
+                )
+                if self.checkpoint_store and self.checkpoint_store.is_completed(
+                    district_key
+                ):
+                    task_log.line(
+                        f"⏭️ Checkpoint: {province_name} / {district_name} daha önce tamamlandı, atlanıyor."
+                    )
+                    district_callback(
+                        f"{district_name} atlandı (checkpoint)", progress=100
+                    )
+                    continue
                 if district_idx > 0:
                     self._sleep_between_locations()
 
@@ -938,15 +1072,19 @@ class EmlakJetScraplingScraper:
                         page_limit,
                         city=province_name,
                         district=district_name,
-                        progress_callback=province_callback,
+                        progress_callback=district_callback,
                         prefetched_first_page=district_selector,
                     )
                     if not should_skip:
                         scrape_stats.setdefault(province_name, {})[
                             district_name
                         ] = new_count
+                    if self.checkpoint_store and not self._is_listing_limit_reached():
+                        self.checkpoint_store.mark_completed(district_key)
                     continue
                 if district_count == 0:
+                    if self.checkpoint_store:
+                        self.checkpoint_store.mark_completed(district_key)
                     continue
 
                 if district_count <= self.PAGINATION_LIMIT:
@@ -960,13 +1098,15 @@ class EmlakJetScraplingScraper:
                         page_limit,
                         city=province_name,
                         district=district_name,
-                        progress_callback=province_callback,
+                        progress_callback=district_callback,
                         prefetched_first_page=district_selector,
                     )
                     if not should_skip:
                         scrape_stats.setdefault(province_name, {})[
                             district_name
                         ] = new_count
+                    if self.checkpoint_store and not self._is_listing_limit_reached():
+                        self.checkpoint_store.mark_completed(district_key)
                     continue
 
                 neighborhoods = parse_location_options(
@@ -983,13 +1123,15 @@ class EmlakJetScraplingScraper:
                         page_limit,
                         city=province_name,
                         district=district_name,
-                        progress_callback=province_callback,
+                        progress_callback=district_callback,
                         prefetched_first_page=district_selector,
                     )
                     if not should_skip:
                         scrape_stats.setdefault(province_name, {})[
                             district_name
                         ] = new_count
+                    if self.checkpoint_store and not self._is_listing_limit_reached():
+                        self.checkpoint_store.mark_completed(district_key)
                     continue
 
                 for neighborhood_idx, neighborhood_item in enumerate(neighborhoods):
@@ -1000,6 +1142,9 @@ class EmlakJetScraplingScraper:
                     if neighborhood_idx > 0:
                         self._sleep_between_locations()
 
+                    neighborhood_callback = self._make_sub_progress_callback(
+                        district_callback, neighborhood_idx + 1, len(neighborhoods)
+                    )
                     target = {
                         "url": neighborhood_item["url"],
                         "label": f"{province_name} / {district_name} / {neighborhood_name}",
@@ -1011,7 +1156,7 @@ class EmlakJetScraplingScraper:
                         city=province_name,
                         district=district_name,
                         neighborhood=neighborhood_name,
-                        progress_callback=province_callback,
+                        progress_callback=neighborhood_callback,
                     )
                     if not should_skip and new_count > 0:
                         scrape_stats.setdefault(province_name, {})
@@ -1022,9 +1167,13 @@ class EmlakJetScraplingScraper:
 
                 if stopped:
                     break
+                if self.checkpoint_store:
+                    self.checkpoint_store.mark_completed(district_key)
 
             if stopped:
                 break
+            if self.checkpoint_store:
+                self.checkpoint_store.mark_completed(city_key)
 
         self.metrics["end_time"] = time.time()
         self.metrics["total_duration"] = (

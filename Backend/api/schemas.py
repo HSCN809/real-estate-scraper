@@ -12,6 +12,7 @@ class ScrapeRequest(BaseModel):
     districts: dict[str, list[str]] | None = None
     max_pages: int | None = None
     max_listings: int | None = None
+    resume: bool = True
 
 
 class ScrapeStartResponse(BaseModel):

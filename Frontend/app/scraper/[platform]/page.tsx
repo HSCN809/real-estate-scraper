@@ -83,15 +83,6 @@ export default function PlatformScraperPage() {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
 
-        // Şehir seçimi zorunlu
-        if (selectedCities.length === 0) {
-            setResult({
-                type: 'error',
-                message: 'Lütfen en az bir şehir seçin. Haritadan şehir seçmek için butona tıklayın.',
-            });
-            return;
-        }
-
         setIsLoading(true);
         setResult(null);
 
@@ -293,7 +284,7 @@ export default function PlatformScraperPage() {
                             </div>
                         )}
                         <p className="text-xs text-slate-500 mt-2">
-                            Boş bırakılırsa tüm şehirler taranır
+                            Boş bırakılırsa tüm 81 il taranır
                         </p>
                     </div>
 
