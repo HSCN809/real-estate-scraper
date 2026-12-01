@@ -5,12 +5,15 @@ import { cn } from '@/lib/utils';
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
     label?: string;
+    /** Alanın altında gösterilir; alan aria-invalid ve aria-describedby ile bu mesaja bağlanır. */
+    error?: string;
 }
 
 const Input = forwardRef<HTMLInputElement, InputProps>(
-    ({ className, label, type = 'text', id, ...props }, ref) => {
+    ({ className, label, type = 'text', id, error, ...props }, ref) => {
         const generatedId = useId();
         const inputId = id ?? generatedId;
+        const errorId = `${inputId}-error`;
 
         return (
             <div className="flex flex-col gap-1.5">
@@ -31,10 +34,18 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
                         'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100',
                         'focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent',
                         'placeholder:text-gray-400 dark:placeholder:text-gray-500',
-                        className
+                        className,
+                        error && 'border-red-500'
                     )}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? errorId : undefined}
                     {...props}
                 />
+                {error && (
+                    <p id={errorId} role="alert" className="text-sm font-medium text-red-400">
+                        {error}
+                    </p>
+                )}
             </div>
         );
     }

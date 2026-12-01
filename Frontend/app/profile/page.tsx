@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { ArtCard } from '@/components/ui/ArtCard';
 import { User, Lock, Save, Eye, EyeOff } from 'lucide-react';
 import * as authApi from '@/lib/auth-api';
+import { passwordRuleError } from '@/lib/password';
 
 export default function ProfilePage() {
     const { user, updateUser } = useAuth();
@@ -29,6 +30,7 @@ export default function ProfilePage() {
         new_password: '',
         confirm_password: '',
     });
+    const [passwordErrors, setPasswordErrors] = useState<{ new_password?: string; confirm_password?: string }>({});
 
     const handleProfileUpdate = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -52,28 +54,13 @@ export default function ProfilePage() {
     const handlePasswordChange = async (e: React.FormEvent) => {
         e.preventDefault();
 
-        if (passwordData.new_password !== passwordData.confirm_password) {
-            toast.error('Yeni şifreler eşleşmiyor');
-            return;
-        }
-
-        // Şifre gücünü kontrol et
-        if (passwordData.new_password.length < 8) {
-            toast.error('Şifre en az 8 karakter olmalıdır');
-            return;
-        }
-        if (!/[A-Z]/.test(passwordData.new_password)) {
-            toast.error('Şifre en az bir büyük harf içermelidir');
-            return;
-        }
-        if (!/[a-z]/.test(passwordData.new_password)) {
-            toast.error('Şifre en az bir küçük harf içermelidir');
-            return;
-        }
-        if (!/\d/.test(passwordData.new_password)) {
-            toast.error('Şifre en az bir rakam içermelidir');
-            return;
-        }
+        const nextErrors = {
+            new_password: passwordRuleError(passwordData.new_password),
+            confirm_password:
+                passwordData.new_password !== passwordData.confirm_password ? 'Yeni şifreler eşleşmiyor' : undefined,
+        };
+        setPasswordErrors(nextErrors);
+        if (nextErrors.new_password || nextErrors.confirm_password) return;
 
         setIsChangingPassword(true);
 
@@ -196,7 +183,11 @@ export default function ProfilePage() {
                                     label="Yeni Şifre"
                                     type={showNewPassword ? 'text' : 'password'}
                                     value={passwordData.new_password}
-                                    onChange={(e) => setPasswordData({ ...passwordData, new_password: e.target.value })}
+                                    onChange={(e) => {
+                                        setPasswordData({ ...passwordData, new_password: e.target.value });
+                                        setPasswordErrors((prev) => ({ ...prev, new_password: undefined }));
+                                    }}
+                                    error={passwordErrors.new_password}
                                     className="bg-white/5 border-white/10 text-white pr-12"
                                 />
                                 <button
@@ -213,7 +204,11 @@ export default function ProfilePage() {
                                     label="Yeni Şifre (Tekrar)"
                                     type={showConfirmPassword ? 'text' : 'password'}
                                     value={passwordData.confirm_password}
-                                    onChange={(e) => setPasswordData({ ...passwordData, confirm_password: e.target.value })}
+                                    onChange={(e) => {
+                                        setPasswordData({ ...passwordData, confirm_password: e.target.value });
+                                        setPasswordErrors((prev) => ({ ...prev, confirm_password: undefined }));
+                                    }}
+                                    error={passwordErrors.confirm_password}
                                     className="bg-white/5 border-white/10 text-white pr-12"
                                 />
                                 <button

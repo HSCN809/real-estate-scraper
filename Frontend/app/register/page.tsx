@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/Toast';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
+import { passwordRuleError } from '@/lib/password';
 import { UserPlus, Eye, EyeOff } from 'lucide-react';
 import Link from 'next/link';
 
@@ -21,33 +22,18 @@ export default function RegisterPage() {
         password: '',
         confirmPassword: '',
     });
+    const [errors, setErrors] = useState<{ password?: string; confirmPassword?: string }>({});
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
 
-        // Şifrelerin eşleştiğini kontrol et
-        if (formData.password !== formData.confirmPassword) {
-            toast.error('Şifreler eşleşmiyor');
-            return;
-        }
-
-        // Şifre gücünü kontrol et
-        if (formData.password.length < 8) {
-            toast.error('Şifre en az 8 karakter olmalıdır');
-            return;
-        }
-        if (!/[A-Z]/.test(formData.password)) {
-            toast.error('Şifre en az bir büyük harf içermelidir');
-            return;
-        }
-        if (!/[a-z]/.test(formData.password)) {
-            toast.error('Şifre en az bir küçük harf içermelidir');
-            return;
-        }
-        if (!/\d/.test(formData.password)) {
-            toast.error('Şifre en az bir rakam içermelidir');
-            return;
-        }
+        const nextErrors = {
+            password: passwordRuleError(formData.password),
+            confirmPassword:
+                formData.password !== formData.confirmPassword ? 'Şifreler eşleşmiyor' : undefined,
+        };
+        setErrors(nextErrors);
+        if (nextErrors.password || nextErrors.confirmPassword) return;
 
         setIsLoading(true);
 
@@ -128,9 +114,13 @@ export default function RegisterPage() {
                                         label="Şifre"
                                         type={showPassword ? 'text' : 'password'}
                                         value={formData.password}
-                                        onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                                        onChange={(e) => {
+                                            setFormData({ ...formData, password: e.target.value });
+                                            setErrors((prev) => ({ ...prev, password: undefined }));
+                                        }}
                                         placeholder="********"
                                         required
+                                        error={errors.password}
                                         className="bg-white/5 border-white/10 text-white placeholder:text-gray-500 pr-12"
                                     />
                                     <button
@@ -147,9 +137,13 @@ export default function RegisterPage() {
                                         label="Şifre Tekrar"
                                         type={showConfirmPassword ? 'text' : 'password'}
                                         value={formData.confirmPassword}
-                                        onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
+                                        onChange={(e) => {
+                                            setFormData({ ...formData, confirmPassword: e.target.value });
+                                            setErrors((prev) => ({ ...prev, confirmPassword: undefined }));
+                                        }}
                                         placeholder="********"
                                         required
+                                        error={errors.confirmPassword}
                                         className="bg-white/5 border-white/10 text-white placeholder:text-gray-500 pr-12"
                                     />
                                     <button

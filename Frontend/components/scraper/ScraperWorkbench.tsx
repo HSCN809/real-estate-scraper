@@ -6,6 +6,7 @@ import { Chivo } from 'next/font/google';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { useScraping } from '@/contexts/ScrapingContext';
+import { useToast } from '@/components/ui/Toast';
 import { clearScrapeCheckpoint, getResultsOverview, getScrapeCheckpointStatus, startScrape, type Subtype } from '@/lib/api';
 import { useCategories, useSubtypes } from '@/lib/api-hooks';
 import { colorOf } from '@/lib/categoryColor';
@@ -113,9 +114,9 @@ export function ScraperWorkbench({ initialPlatform }: { initialPlatform: Platfor
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isClearingCheckpoint, setIsClearingCheckpoint] = useState(false);
     const [modeOverride, setModeOverride] = useState<{ scopeKey: string; mode: 'resume' | 'fresh' } | null>(null);
-    const [error, setError] = useState<string | null>(null);
     const [isMapOpen, setIsMapOpen] = useState(false);
     const queryClient = useQueryClient();
+    const toast = useToast();
     const { startTracking, stopTracking, cancelActiveTask, isCancelling, activeTask } = useScraping();
 
     const limits = pageLimits(platform);
@@ -170,13 +171,12 @@ export function ScraperWorkbench({ initialPlatform }: { initialPlatform: Platfor
 
     const handleClearCheckpoint = async () => {
         setIsClearingCheckpoint(true);
-        setError(null);
         try {
             await clearScrapeCheckpoint(checkpointPayload);
             setModeOverride(null);
             await queryClient.invalidateQueries({ queryKey: checkpointQueryKey });
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Checkpoint temizlenemedi');
+            toast.error('Kayıt temizlenemedi', err instanceof Error ? err.message : undefined);
         } finally {
             setIsClearingCheckpoint(false);
         }
@@ -203,7 +203,6 @@ export function ScraperWorkbench({ initialPlatform }: { initialPlatform: Platfor
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setIsSubmitting(true);
-        setError(null);
         const pages = Math.min(limits.max, maxPages || limits.max);
         try {
             const response = await startScrape(platform, {
@@ -231,7 +230,7 @@ export function ScraperWorkbench({ initialPlatform }: { initialPlatform: Platfor
                 // Depolama kapalıysa yalnızca "son ayarlar" kısayolu çalışmaz.
             }
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Bilinmeyen hata');
+            toast.error('Tarama başlatılamadı', err instanceof Error ? err.message : 'Bilinmeyen hata');
         } finally {
             setIsSubmitting(false);
         }
@@ -412,11 +411,6 @@ export function ScraperWorkbench({ initialPlatform }: { initialPlatform: Platfor
                     </fieldset>
 
                     <div className="mt-auto flex flex-col gap-2.5">
-                        {error && (
-                            <p role="alert" className="border-2 border-[#D9473A] px-3 py-2.5 text-sm">
-                                <b className="font-bold">Tarama başlatılamadı.</b> {error}
-                            </p>
-                        )}
                         <button
                             type="submit"
                             disabled={isSubmitting || running}

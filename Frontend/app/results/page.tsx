@@ -12,6 +12,7 @@ import { apiFetch } from '@/lib/http';
 import { usePriceSummary, useResults, useResultsFilters, useResultsOverview } from '@/lib/api-hooks';
 import { ScrapeResult } from '@/types';
 import { SearchableDropdown } from '@/components/ui/SearchableDropdown';
+import { useToast } from '@/components/ui/Toast';
 import { formatAppDateTime, formatIstanbulDate } from '@/lib/datetime';
 import { colorOf } from '@/lib/categoryColor';
 
@@ -47,6 +48,7 @@ export default function ResultsPage() {
 
     const viewMode = viewParam === 'table' || viewParam === 'charts' ? viewParam : 'map';
     const queryClient = useQueryClient();
+    const toast = useToast();
     const [clearing, setClearing] = useState(false);
 
     useEffect(() => {
@@ -131,7 +133,7 @@ export default function ResultsPage() {
             await fetchResults();
         } catch (err) {
             console.error('Clear failed:', err);
-            alert(err instanceof Error ? err.message : 'Tüm sonuçlar temizlenemedi');
+            toast.error('Sonuçlar temizlenemedi', err instanceof Error ? err.message : undefined);
         } finally {
             setClearing(false);
         }
@@ -353,7 +355,7 @@ export default function ResultsPage() {
             window.URL.revokeObjectURL(url);
             document.body.removeChild(a);
         } catch (err) {
-            alert(err instanceof Error ? err.message : 'Excel export başarısız');
+            toast.error("Excel'e aktarılamadı", err instanceof Error ? err.message : undefined);
         } finally {
             setExporting(false);
         }
