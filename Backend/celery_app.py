@@ -21,9 +21,9 @@ celery_app.conf.update(
     result_serializer="json",
     timezone="Europe/Istanbul",
     enable_utc=True,
-    # Gorev calistirma ayarlari
-    task_acks_late=True,  # Görev tamamlandıktan sonra onayla
-    task_reject_on_worker_lost=True,  # Worker çökerse yeniden dene
+    # Gorev calistirma ayarlari (yarım kalan tarama UI checkpoint ile manuel sürdürülür)
+    task_acks_late=False,
+    task_reject_on_worker_lost=False,
     task_time_limit=43200,  # 12 saatlik kesin limit
     task_soft_time_limit=42600,  # Duzgun kapatma icin yumusak limit (11s 50dk)
     # Worker ayarları
