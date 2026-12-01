@@ -21,6 +21,7 @@ _LOCATION_SELECTORS = [
     ".list-view-location",
     "address",
 ]
+_COUNT_SELECTOR = "span.applied-filters__count"
 _LISTING_FALLBACKS = [
     "article.listingCard__box",
     "li.listing-item:not(.listing-item--promo)",
@@ -177,6 +178,7 @@ def extract_listings_from_html(
     city: str | None = None,
     district: str | None = None,
     scraping_method: str = "",
+    stats: dict | None = None,
 ) -> list[dict[str, Any]]:
     tree = _to_selector(source)
     common_selectors = get_common_selectors("hepsiemlak")
@@ -209,17 +211,26 @@ def extract_listings_from_html(
         )
         if data:
             listings.append(data)
+        elif stats is not None:
+            stats["dropped"] = stats.get("dropped", 0) + 1
     return listings
+
+
+def _count_text(tree) -> str | None:
+    count_el = _first(tree, _COUNT_SELECTOR)
+    if count_el is None:
+        return None
+    return " ".join(count_el.get_all_text(" ", strip=True).split())
+
+
+def extract_listing_count(source) -> int | None:
+    digits = "".join(ch for ch in (_count_text(_to_selector(source)) or "") if ch.isdigit())
+    return int(digits) if digits else None
 
 
 def extract_total_pages(source) -> int:
     tree = _to_selector(source)
-    count_el = _first(tree, "span.applied-filters__count")
-    count_text = (
-        " ".join(count_el.get_all_text(" ", strip=True).split())
-        if count_el is not None
-        else ""
-    )
+    count_text = _count_text(tree) or ""
     page_links = tree.css(
         "ul.he-pagination__links a, ul.he-pagination a, a[href*='page=']"
     )

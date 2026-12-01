@@ -5,6 +5,10 @@ from pathlib import Path
 import unicodedata
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
+from scrapling.parser import Selector
+
+from scrapers.common.html import as_html
+
 BASE_HOST = "https://www.hepsiemlak.com"
 _DISTRICTS_INDEX_PATH = (
     Path(__file__).resolve().parents[2] / "data" / "districts" / "index.json"
@@ -88,6 +92,33 @@ def build_location_url(
     return f"{base_url}/{suffix}" if suffix else base_url
 
 
+def build_district_url_candidates(
+    city_name: str,
+    district_name: str,
+    listing_type: str,
+    category: str = "konut",
+    subtype_path: str | None = None,
+    categories: dict | None = None,
+) -> list[str]:
+    city_slug = normalize_location_slug(city_name)
+    district_slug = normalize_location_slug(district_name)
+    location_slugs = [district_slug]
+    if (
+        district_slug in get_ambiguous_district_slugs()
+        and not district_slug.startswith(f"{city_slug}-")
+    ):
+        # Önek bazı ilçelerde 404 verir (izmir-kemalpasa); yalın slug yedek aday.
+        location_slugs.insert(0, f"{city_slug}-{district_slug}")
+    suffix = category_or_subtype_slug(
+        listing_type, category, subtype_path, categories
+    )
+    urls = []
+    for location_slug in location_slugs:
+        base_url = f"{BASE_HOST}/{location_slug}-{listing_type}"
+        urls.append(f"{base_url}/{suffix}" if suffix else base_url)
+    return urls
+
+
 def build_district_url(
     city_name: str,
     district_name: str,
@@ -96,20 +127,18 @@ def build_district_url(
     subtype_path: str | None = None,
     categories: dict | None = None,
 ) -> str:
-    city_slug = normalize_location_slug(city_name)
-    district_slug = normalize_location_slug(district_name)
-    if (
-        district_slug in get_ambiguous_district_slugs()
-        and not district_slug.startswith(f"{city_slug}-")
-    ):
-        location_slug = f"{city_slug}-{district_slug}"
-    else:
-        location_slug = district_slug
-    suffix = category_or_subtype_slug(
-        listing_type, category, subtype_path, categories
-    )
-    base_url = f"{BASE_HOST}/{location_slug}-{listing_type}"
-    return f"{base_url}/{suffix}" if suffix else base_url
+    return build_district_url_candidates(
+        city_name, district_name, listing_type, category, subtype_path, categories
+    )[0]
+
+
+def page_matches_city(source, city: str) -> bool:
+    tree = source if isinstance(source, Selector) else Selector(as_html(source))
+    crumbs = tree.css("[class*=breadcrumb]")
+    if not crumbs:
+        return False
+    text = " ".join(crumbs[0].get_all_text(" ", strip=True).split())
+    return normalize_location_slug(city) in normalize_location_slug(text)
 
 
 def build_page_url(base_url: str, page_num: int) -> str:

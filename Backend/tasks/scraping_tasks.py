@@ -244,13 +244,23 @@ def scrape_hepsiemlak_task(
         finally:
             reset_task_ui_log_sink(sink_token)
 
-        checkpoint_store.clear()
+        incomplete = getattr(scraper, "incomplete_locations", None) or []
+        if not incomplete:
+            checkpoint_store.clear()
         _final_status = "completed"
         total_listings = _listing_count(scraper)
 
-        progress_manager.complete(
-            message=f"Tarama tamamlandı! {total_listings} ilan bulundu."
-        )
+        message = f"Tarama tamamlandı! {total_listings} ilan bulundu."
+        if incomplete:
+            logger.warning(
+                f"[Task {task_id}] {len(incomplete)} konum eksik: "
+                f"{', '.join(incomplete[:10])}"
+            )
+            message += (
+                f" {len(incomplete)} konum eksik; "
+                "'Kaldığı Yerden' ile tamamlanabilir."
+            )
+        progress_manager.complete(message=message)
 
         return {
             "status": "completed",
@@ -430,7 +440,8 @@ def scrape_emlakjet_task(
         finally:
             reset_task_ui_log_sink(sink_token)
 
-        checkpoint_store.clear()
+        if not getattr(scraper, "incomplete_locations", None):
+            checkpoint_store.clear()
         _final_status = "completed"
 
         total_listings = _listing_count(scraper)
