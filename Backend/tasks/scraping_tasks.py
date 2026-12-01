@@ -3,7 +3,12 @@
 from celery import current_task
 from celery.exceptions import SoftTimeLimitExceeded
 from celery_app import celery_app
-from core.task_status import TASK_STATUS_RUNNING, TaskCancelled, TaskStatusStore
+from core.task_status import (
+    TASK_STATUS_RUNNING,
+    TaskCancelled,
+    TaskStatusStore,
+    is_final_task_status,
+)
 from utils.logger import get_logger
 
 logger = get_logger("celery.scraping")
@@ -77,6 +82,10 @@ class TaskProgressManager:
         if self.store.is_cancel_requested(self.task_id):
             raise TaskCancelled("Tarama iptal edildi")
 
+    def is_final(self) -> bool:
+        task = self.store.get_task(self.task_id)
+        return task is not None and is_final_task_status(task.get("status"))
+
     def log(self, message: str, level: str = "info") -> None:
         self.store.append_log(self.task_id, message, level)
 
@@ -139,6 +148,11 @@ def scrape_hepsiemlak_task(
     """Celery worker'da calisan HepsiEmlak kazima gorevi."""
     task_id = self.request.id
     progress_manager = TaskProgressManager(task_id)
+
+    # Broker yeniden teslimi bitmiş görevi baştan çalıştırmasın
+    if progress_manager.is_final():
+        logger.warning(f"[Task {task_id}] Görev zaten sonlanmış, yeniden teslim atlandı")
+        return {"status": "skipped", "task_id": task_id}
 
     logger.info(
         f"[Task {task_id}] Starting HepsiEmlak scrape: {listing_type}/{category}, "
@@ -328,6 +342,11 @@ def scrape_emlakjet_task(
     """Celery worker'da calisan EmlakJet kazima gorevi."""
     task_id = self.request.id
     progress_manager = TaskProgressManager(task_id)
+
+    # Broker yeniden teslimi bitmiş görevi baştan çalıştırmasın
+    if progress_manager.is_final():
+        logger.warning(f"[Task {task_id}] Görev zaten sonlanmış, yeniden teslim atlandı")
+        return {"status": "skipped", "task_id": task_id}
 
     logger.info(f"[Task {task_id}] Starting EmlakJet scrape: {listing_type}/{category}")
     progress_manager.update(
