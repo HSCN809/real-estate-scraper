@@ -4,7 +4,7 @@ import { API_BASE_URL, apiFetch } from './http';
 
 export { API_BASE_URL };
 
-import type { ScrapeRequest, ScrapeStartResponse, Platform, PriceSummary, ResultsFacets, ResultsFilters, ResultsOverview, ResultsPageParams, ResultsPageResponse } from '@/types';
+import type { CheckpointStatusRequest, CheckpointStatusResponse, ScrapeRequest, ScrapeStartResponse, Platform, PriceSummary, ResultsFacets, ResultsFilters, ResultsOverview, ResultsPageParams, ResultsPageResponse } from '@/types';
 
 export async function startScrape(platform: Platform, data: ScrapeRequest): Promise<ScrapeStartResponse> {
     const response = await apiFetch(`${API_BASE_URL}/scrape/${platform}`, {
@@ -16,6 +16,40 @@ export async function startScrape(platform: Platform, data: ScrapeRequest): Prom
     if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
         throw new Error(errorData.detail || `API error: ${response.status}`);
+    }
+
+    return response.json();
+}
+
+export async function getScrapeCheckpointStatus(
+    data: CheckpointStatusRequest,
+    signal?: AbortSignal,
+): Promise<CheckpointStatusResponse> {
+    const response = await apiFetch(`${API_BASE_URL}/scrape/checkpoint/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+        signal,
+    });
+
+    if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.detail || `Checkpoint durumu alınamadı: ${response.status}`);
+    }
+
+    return response.json();
+}
+
+export async function clearScrapeCheckpoint(data: CheckpointStatusRequest): Promise<{ cleared: boolean }> {
+    const response = await apiFetch(`${API_BASE_URL}/scrape/checkpoint/clear`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+    });
+
+    if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.detail || `Checkpoint temizlenemedi: ${response.status}`);
     }
 
     return response.json();

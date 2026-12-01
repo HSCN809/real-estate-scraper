@@ -17,6 +17,7 @@ from auth.dependencies import get_current_user
 from auth.router import _enforce_rate_limit
 from celery_app import celery_app
 from core.config import get_emlakjet_config, get_hepsiemlak_config
+from core.scrape_checkpoint import ScrapeCheckpointStore
 from core.task_status import get_task_status_store, is_final_task_status
 from database import crud, results
 from database.connection import get_db
@@ -30,6 +31,8 @@ from tasks.scraping_tasks import scrape_emlakjet_task, scrape_hepsiemlak_task
 from api.city_analytics import compute_city_analytics
 from api.schemas import (
     ActiveTasksResponse,
+    CheckpointStatusRequest,
+    CheckpointStatusResponse,
     ScrapeRequest,
     ScrapeStartResponse,
     TaskStatusResponse,
@@ -234,6 +237,48 @@ def scrape_emlakjet(
         status=task_status.status,
         message=task_status.message,
     )
+
+
+def _build_checkpoint_store(
+    request: CheckpointStatusRequest,
+) -> tuple[ScrapeCheckpointStore, list[str], dict[str, list[str]] | None]:
+    resolved_cities, resolved_districts = _resolve_and_validate_scrape_locations(
+        request.cities, request.districts
+    )
+    store = ScrapeCheckpointStore(
+        platform=request.platform,
+        listing_type=request.listing_type,
+        category=request.category,
+        subtype_path=request.subtype_path,
+        cities=resolved_cities,
+        districts=resolved_districts,
+    )
+    return store, resolved_cities, resolved_districts
+
+
+@router.post("/scrape/checkpoint/status", response_model=CheckpointStatusResponse)
+def get_scrape_checkpoint_status(
+    request: CheckpointStatusRequest,
+    current_user: Any = Depends(get_current_user),
+):
+    """Seçilen tarama kapsamı için yarım kalan checkpoint durumunu döner."""
+    store, resolved_cities, resolved_districts = _build_checkpoint_store(request)
+    return CheckpointStatusResponse(
+        **store.get_summary(),
+        total_cities=len(resolved_cities),
+        total_districts=sum(len(v) for v in (resolved_districts or {}).values()),
+    )
+
+
+@router.post("/scrape/checkpoint/clear")
+def clear_scrape_checkpoint(
+    request: CheckpointStatusRequest,
+    current_user: Any = Depends(get_current_user),
+):
+    """Seçilen tarama kapsamının yarım kalan checkpoint kaydını temizler."""
+    store, _, _ = _build_checkpoint_store(request)
+    store.clear()
+    return {"cleared": True}
 
 
 @router.post("/scrape/hepsiemlak", response_model=ScrapeStartResponse)

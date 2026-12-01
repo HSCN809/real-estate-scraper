@@ -9,6 +9,25 @@ export interface ScrapeRequest {
   districts?: Record<string, string[]>;  // İl -> [İlçeler] mapping
   max_pages?: number;
   max_listings?: number;
+  resume?: boolean;
+}
+
+export interface CheckpointStatusRequest {
+  platform: Platform;
+  listing_type: string;
+  category: string;
+  subtype_path?: string;
+  cities?: string[];
+  districts?: Record<string, string[]>;
+}
+
+export interface CheckpointStatusResponse {
+  has_checkpoint: boolean;
+  completed_count: number;
+  completed_cities: number;
+  completed_districts: number;
+  total_cities: number;
+  total_districts: number;
 }
 
 export interface ScrapeStartResponse {

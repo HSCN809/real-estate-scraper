@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import unicodedata
 from typing import Any
@@ -18,16 +20,41 @@ def _slugify(value: str) -> str:
     return "-".join(text.split())
 
 
+def build_scope_hash(
+    cities: list[str] | None = None,
+    districts: dict[str, list[str]] | None = None,
+) -> str | None:
+    """Seçilen il/ilçe kapsamı için deterministik kısa hash üretir."""
+    if cities is None and districts is None:
+        return None
+    norm_cities = sorted({_slugify(c) for c in (cities or []) if c})
+    norm_districts = {
+        _slugify(c): sorted({_slugify(d) for d in ds if d})
+        for c, ds in (districts or {}).items()
+        if ds
+    }
+    payload = json.dumps(
+        {"c": norm_cities, "d": norm_districts},
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
+
+
 def build_checkpoint_key(
     platform: str,
     listing_type: str,
     category: str,
     subtype_path: str | None = None,
+    cities: list[str] | None = None,
+    districts: dict[str, list[str]] | None = None,
 ) -> str:
     subtype_slug = (
         subtype_path.strip("/").replace("/", "_") if subtype_path else "all"
     )
-    return f"scrape_checkpoint:{platform}:{listing_type}:{category}:{subtype_slug}"
+    base_key = f"scrape_checkpoint:{platform}:{listing_type}:{category}:{subtype_slug}"
+    scope_hash = build_scope_hash(cities, districts)
+    return f"{base_key}:{scope_hash}" if scope_hash else base_key
 
 
 def normalize_checkpoint_location(city: str, district: str | None = None) -> str:
@@ -46,10 +73,19 @@ class ScrapeCheckpointStore:
         listing_type: str,
         category: str,
         subtype_path: str | None = None,
+        cities: list[str] | None = None,
+        districts: dict[str, list[str]] | None = None,
         redis_client: Any = None,
         ttl_seconds: int = 604800,
     ):
-        self.key = build_checkpoint_key(platform, listing_type, category, subtype_path)
+        self.key = build_checkpoint_key(
+            platform,
+            listing_type,
+            category,
+            subtype_path,
+            cities=cities,
+            districts=districts,
+        )
         self.ttl_seconds = ttl_seconds
         self._client = redis_client
         self._client_checked = redis_client is not None
@@ -82,6 +118,17 @@ class ScrapeCheckpointStore:
 
     def is_completed(self, location_key: str) -> bool:
         return location_key in self.load_completed()
+
+    def get_summary(self) -> dict[str, Any]:
+        completed = self.load_completed()
+        return {
+            "has_checkpoint": bool(completed),
+            "completed_count": len(completed),
+            "completed_cities": sum(1 for k in completed if k.startswith("city:")),
+            "completed_districts": sum(
+                1 for k in completed if k.startswith("district:")
+            ),
+        }
 
     def mark_completed(self, location_key: str) -> None:
         self.load_completed().add(location_key)

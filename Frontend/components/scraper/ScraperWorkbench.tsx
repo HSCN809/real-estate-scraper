@@ -3,10 +3,10 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { Chivo } from 'next/font/google';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { useScraping } from '@/contexts/ScrapingContext';
-import { getResultsOverview, startScrape, type Subtype } from '@/lib/api';
+import { clearScrapeCheckpoint, getResultsOverview, getScrapeCheckpointStatus, startScrape, type Subtype } from '@/lib/api';
 import { useCategories, useSubtypes } from '@/lib/api-hooks';
 import type { ListingType, Platform } from '@/types';
 
@@ -121,8 +121,11 @@ export function ScraperWorkbench({ initialPlatform }: { initialPlatform: Platfor
     const [maxPages, setMaxPages] = useState(() => pageLimits(initialPlatform).max);
     const [scrapeAllPages, setScrapeAllPages] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isClearingCheckpoint, setIsClearingCheckpoint] = useState(false);
+    const [modeOverride, setModeOverride] = useState<{ scopeKey: string; mode: 'resume' | 'fresh' } | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [isMapOpen, setIsMapOpen] = useState(false);
+    const queryClient = useQueryClient();
     const { startTracking, stopTracking, cancelActiveTask, isCancelling, activeTask } = useScraping();
 
     const limits = pageLimits(platform);
@@ -148,6 +151,46 @@ export function ScraperWorkbench({ initialPlatform }: { initialPlatform: Platfor
 
     const resetSubtype = () => setSelectedSubtype(null);
     const running = activeTask?.isFinished === false;
+
+    const checkpointPayload = useMemo(
+        () => ({
+            platform,
+            listing_type: listingType,
+            category: activeCategory,
+            subtype_path: selectedSubtype?.path || undefined,
+            cities: selectedCities.length ? selectedCities : undefined,
+            districts: Object.keys(selectedDistricts).length ? selectedDistricts : undefined,
+        }),
+        [platform, listingType, activeCategory, selectedSubtype?.path, selectedCities, selectedDistricts],
+    );
+    const scopeKey = useMemo(() => JSON.stringify(checkpointPayload), [checkpointPayload]);
+    const checkpointQueryKey = useMemo(() => ['scrape-checkpoint', checkpointPayload] as const, [checkpointPayload]);
+    const { data: checkpoint } = useQuery({
+        queryKey: checkpointQueryKey,
+        queryFn: ({ signal }) => getScrapeCheckpointStatus(checkpointPayload, signal),
+        enabled: !categoriesLoading && Boolean(activeCategory),
+        staleTime: 10_000,
+    });
+    const hasCheckpoint = Boolean(checkpoint?.has_checkpoint);
+    const effectiveMode: 'resume' | 'fresh' = !hasCheckpoint
+        ? 'fresh'
+        : modeOverride?.scopeKey === scopeKey
+          ? modeOverride.mode
+          : 'resume';
+
+    const handleClearCheckpoint = async () => {
+        setIsClearingCheckpoint(true);
+        setError(null);
+        try {
+            await clearScrapeCheckpoint(checkpointPayload);
+            setModeOverride(null);
+            await queryClient.invalidateQueries({ queryKey: checkpointQueryKey });
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Checkpoint temizlenemedi');
+        } finally {
+            setIsClearingCheckpoint(false);
+        }
+    };
 
     const applyLast = (s: LastSettings) => {
         setPlatform(s.platform);
@@ -181,8 +224,11 @@ export function ScraperWorkbench({ initialPlatform }: { initialPlatform: Platfor
                 cities: selectedCities,
                 districts: selectedDistricts,
                 ...(scrapeAllPages ? {} : { max_pages: pages }),
+                resume: effectiveMode === 'resume',
             });
             if (response.task_id) startTracking(response.task_id, platform);
+            setModeOverride(null);
+            void queryClient.invalidateQueries({ queryKey: checkpointQueryKey });
             const saved: LastSettings = {
                 platform, listingType, category: activeCategory, subtype: selectedSubtype,
                 cities: selectedCities, districts: selectedDistricts, maxPages: pages, scrapeAllPages,
@@ -329,6 +375,51 @@ export function ScraperWorkbench({ initialPlatform }: { initialPlatform: Platfor
                             Son ayarları yükle: {lastSummary}
                         </button>
                     )}
+
+                    <fieldset>
+                        <legend className={fieldLabel}>Tarama modu</legend>
+                        <div className="flex border-2 border-[#1A1A1A]">
+                            <button
+                                type="button"
+                                aria-pressed={effectiveMode === 'fresh'}
+                                onClick={() => setModeOverride({ scopeKey, mode: 'fresh' })}
+                                className={`flex-1 py-2 text-sm font-medium transition-colors ${focusRing} ${effectiveMode === 'fresh' ? 'bg-[#1A1A1A] text-white' : 'hover:bg-[#F4F4EF]'}`}
+                            >
+                                Baştan Tara
+                            </button>
+                            <button
+                                type="button"
+                                aria-pressed={effectiveMode === 'resume'}
+                                disabled={!hasCheckpoint}
+                                onClick={() => setModeOverride({ scopeKey, mode: 'resume' })}
+                                className={`flex-1 border-l-2 border-[#1A1A1A] py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${focusRing} ${effectiveMode === 'resume' ? 'bg-[#1A1A1A] text-white' : 'hover:bg-[#F4F4EF]'}`}
+                            >
+                                Kaldığı Yerden
+                            </button>
+                        </div>
+                        {hasCheckpoint && checkpoint ? (
+                            <div className="mt-2 flex items-center justify-between gap-2 border-2 border-[#1A1A1A] bg-[#FBF5D2] px-3 py-2 text-[13px]">
+                                <span>
+                                    <b className="font-bold">Yarım kalan:</b>{' '}
+                                    {checkpoint.total_districts > 0
+                                        ? `${checkpoint.completed_districts}/${checkpoint.total_districts} ilçe`
+                                        : `${checkpoint.completed_cities}/${checkpoint.total_cities} il`}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={handleClearCheckpoint}
+                                    disabled={isClearingCheckpoint || running}
+                                    className={`font-medium underline underline-offset-4 decoration-2 hover:decoration-[#D9473A] disabled:opacity-50 ${focusRing}`}
+                                >
+                                    {isClearingCheckpoint ? 'Temizleniyor…' : 'Temizle'}
+                                </button>
+                            </div>
+                        ) : (
+                            <p className="mt-1.5 text-[12px] text-[#5A5A55]">
+                                Bu kapsamda yarım kalan tarama yok; veriler silinmeden güncellenir.
+                            </p>
+                        )}
+                    </fieldset>
 
                     <div className="mt-auto flex flex-col gap-2.5">
                         {error && (

@@ -21,6 +21,24 @@ class ScrapeStartResponse(BaseModel):
     message: str
 
 
+class CheckpointStatusRequest(BaseModel):
+    platform: Literal["emlakjet", "hepsiemlak"]
+    listing_type: str = "satilik"
+    category: str = "konut"
+    subtype_path: str | None = None
+    cities: list[str] | None = None
+    districts: dict[str, list[str]] | None = None
+
+
+class CheckpointStatusResponse(BaseModel):
+    has_checkpoint: bool
+    completed_count: int
+    completed_cities: int
+    completed_districts: int
+    total_cities: int
+    total_districts: int
+
+
 class TaskLogEntry(BaseModel):
     text: str
     level: str = "info"

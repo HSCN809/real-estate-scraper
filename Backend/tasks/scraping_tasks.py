@@ -172,6 +172,8 @@ def scrape_hepsiemlak_task(
             listing_type=listing_type,
             category=category,
             subtype_path=subtype_path,
+            cities=cities,
+            districts=districts,
         )
         if not resume:
             checkpoint_store.clear()
@@ -353,6 +355,8 @@ def scrape_emlakjet_task(
             listing_type=listing_type,
             category=category,
             subtype_path=subtype_path,
+            cities=cities,
+            districts=districts,
         )
         if not resume:
             checkpoint_store.clear()
