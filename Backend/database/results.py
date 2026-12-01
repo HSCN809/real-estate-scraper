@@ -10,7 +10,7 @@ from typing import Any, Callable, TypeVar
 from weakref import WeakKeyDictionary
 
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, case, func, or_, select, true
+from sqlalchemy import and_, case, func, not_, or_, select, true
 from sqlalchemy.orm import Session
 from utils.timezone import format_istanbul, to_iso, to_istanbul
 
@@ -87,6 +87,9 @@ _CATEGORY = {
 }
 _LISTING_TYPE = {"satilik": "Satılık", "kiralik": "Kiralık"}
 _UNKNOWN = "Bilinmiyor"
+# Kiralık konutta aylık 1M TL üstü gerçek kira değil (yanlış bölüme konmuş satılık ya da fazladan sıfır).
+# İlan saklanır ve sayılır; yalnızca fiyat istatistiğine girmez. Başka kategoriler eklenince burada ayarla.
+RENTAL_HOUSING_PRICE_CEILING = 1_000_000
 _UNKNOWN_LOCATION = {
     "",
     "belirtilmemis",
@@ -174,12 +177,27 @@ def _conditions(db: Session, filters: ResultsFilters):
     return conditions
 
 
+def price_stat_condition():
+    """Fiyat istatistiğine girmeyecek kiralık konut ilanlarını dışarıda bırakan koşul."""
+    return not_(
+        and_(
+            Listing.ilan_tipi == "kiralik",
+            Listing.kategori == "konut",
+            Listing.fiyat > RENTAL_HOUSING_PRICE_CEILING,
+        )
+    )
+
+
 def _groups(conditions=(), *, include_avg_price: bool = False):
     cols = [
         *_GROUP,
         func.count(Listing.id).label("count"),
         *(
-            [func.avg(Listing.fiyat).label("avg_price")]
+            [
+                func.avg(
+                    case((price_stat_condition(), Listing.fiyat), else_=None)
+                ).label("avg_price")
+            ]
             if include_avg_price
             else []
         ),
@@ -407,7 +425,9 @@ def get_price_summary(db: Session, filters: ResultsFilters) -> dict[str, Any]:
             Listing.platform,
         )
         .join_from(Listing, Location)
-        .where(Listing.fiyat > 0, *_conditions(db, filters))
+        .where(
+            Listing.fiyat > 0, price_stat_condition(), *_conditions(db, filters)
+        )
         .subquery()
     )
     price = prices.c.price

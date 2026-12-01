@@ -431,6 +431,7 @@ def get_listing_statistics(
         Listing.is_active.is_(True),
         Listing.fiyat.isnot(None),
         Listing.fiyat > 0,
+        results.price_stat_condition(),
     ]
 
     if platform and platform != "all":

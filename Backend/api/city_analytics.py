@@ -6,6 +6,7 @@ from statistics import median as _stat_median
 from typing import Any
 
 from database import crud
+from database.results import price_stat_condition
 from database.models import Listing, Location
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -221,7 +222,12 @@ def compute_city_analytics(
     rows = db.execute(
         select(Location.ilce, Listing.fiyat, Listing.details, Listing.platform)
         .join_from(Listing, Location)
-        .where(*conditions, Listing.fiyat.isnot(None), Listing.fiyat > 0)
+        .where(
+            *conditions,
+            Listing.fiyat.isnot(None),
+            Listing.fiyat > 0,
+            price_stat_condition(),
+        )
     ).all()
 
     if not rows:

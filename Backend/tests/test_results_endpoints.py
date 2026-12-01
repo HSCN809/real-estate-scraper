@@ -355,3 +355,52 @@ def test_city_analytics_endpoint_and_enriched_insights(client):
         assert enriched["platform_counts"] == {"hepsiemlak": 8, "emlakjet": 1}
 
     engine.dispose()
+
+
+def _add_listings(client, rows):
+    db = next(client.app.dependency_overrides[get_db]())
+    loc = Location(il="Izmir", ilce="Bornova")
+    db.add(loc)
+    db.flush()
+    for idx, (tip, price) in enumerate(rows):
+        db.add(
+            Listing(
+                baslik=f"Izmir-{idx}",
+                platform="emlakjet",
+                kategori="konut",
+                ilan_tipi=tip,
+                location_id=loc.id,
+                fiyat=price,
+                ilan_url=f"https://example.com/izmir/{tip}/{idx}",
+            )
+        )
+    db.commit()
+    db.close()
+
+
+def test_rental_housing_over_ceiling_is_counted_but_not_in_price_stats(client):
+    _add_listings(
+        client, [("kiralik", 20_000), ("kiralik", 30_000), ("kiralik", 2_000_000)]
+    )
+    prices = client.get(
+        "/api/v1/analytics/prices",
+        params={"city": "Izmir", "ilan_tipi": "Kiralık"},
+    ).json()
+    assert prices["summary"]["total_count"] == 2
+    assert prices["summary"]["max_price"] == 30_000
+    assert sum(bucket["count"] for bucket in prices["histogram"]) == 2
+
+    groups = client.get("/api/v1/results", params={"city": "Izmir"}).json()
+    group = groups["items"][0] if "items" in groups else groups["results"][0]
+    assert group["count"] == 3
+    assert group["avg_price"] == 25_000
+
+    city = client.get("/api/v1/analytics/city/Izmir").json()
+    assert city["total_listings"] == 3
+    assert city["stats"]["median"] == 25_000
+
+
+def test_sale_housing_over_ceiling_stays_in_price_stats(client):
+    _add_listings(client, [("satilik", 2_000_000)])
+    prices = client.get("/api/v1/analytics/prices", params={"city": "Izmir"}).json()
+    assert prices["summary"]["max_price"] == 2_000_000
