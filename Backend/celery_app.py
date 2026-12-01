@@ -24,8 +24,9 @@ celery_app.conf.update(
     # Gorev calistirma ayarlari (yarım kalan tarama UI checkpoint ile manuel sürdürülür)
     task_acks_late=False,
     task_reject_on_worker_lost=False,
-    task_time_limit=43200,  # 12 saatlik kesin limit
-    task_soft_time_limit=42600,  # Duzgun kapatma icin yumusak limit (11s 50dk)
+    task_time_limit=86400,  # 24 saatlik kesin limit
+    task_soft_time_limit=85800,  # Duzgun kapatma icin yumusak limit (23s 50dk)
+    broker_transport_options={"visibility_timeout": 90000},  # 25 saat (24s limitinden büyük)
     # Worker ayarları
     worker_prefetch_multiplier=1,  # Ayni anda tek gorev (kazima yogun kaynak kullanir)
     worker_concurrency=int(os.getenv("CELERY_WORKER_CONCURRENCY", "1")),
