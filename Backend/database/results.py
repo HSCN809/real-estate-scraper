@@ -87,8 +87,10 @@ _CATEGORY = {
 }
 _LISTING_TYPE = {"satilik": "Satılık", "kiralik": "Kiralık"}
 _UNKNOWN = "Bilinmiyor"
-# Kiralık konutta aylık 1M TL üstü gerçek kira değil (yanlış bölüme konmuş satılık ya da fazladan sıfır).
+# Kiralık konutta aylık 1M TL üstü gerçek kira değil (yanlış bölüme konmuş satılık ya da fazladan sıfır);
+# 1.000 TL altı da ilan sahibinin yer tutucusu ("1 TL") ya da günlük/oda fiyatı.
 # İlan saklanır ve sayılır; yalnızca fiyat istatistiğine girmez. Başka kategoriler eklenince burada ayarla.
+RENTAL_HOUSING_PRICE_FLOOR = 1_000
 RENTAL_HOUSING_PRICE_CEILING = 1_000_000
 _UNKNOWN_LOCATION = {
     "",
@@ -183,7 +185,10 @@ def price_stat_condition():
         and_(
             Listing.ilan_tipi == "kiralik",
             Listing.kategori == "konut",
-            Listing.fiyat > RENTAL_HOUSING_PRICE_CEILING,
+            or_(
+                Listing.fiyat < RENTAL_HOUSING_PRICE_FLOOR,
+                Listing.fiyat > RENTAL_HOUSING_PRICE_CEILING,
+            ),
         )
     )
 
