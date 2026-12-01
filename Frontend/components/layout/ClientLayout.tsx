@@ -15,6 +15,8 @@ export function ClientLayout({ children }: { children: ReactNode }) {
     const isDashboard = pathname === '/';
     // Scraper sayfası aktif taramayı kendi içinde gösterir; yüzen panel orada tekrar olur.
     const isScraper = pathname === '/scraper';
+    // İmar dilindeki sayfalar kendi boşluğunu verir; dış dolgu kenarda koyu şerit bırakır.
+    const isFullBleed = isDashboard || isScraper || pathname === '/results';
 
     // Homepage için AuthGuard olmadan tam ekran
     if (pathname === '/homepage') {
@@ -29,9 +31,6 @@ export function ClientLayout({ children }: { children: ReactNode }) {
     // Normal sayfalar için tam layout
     return (
         <AuthGuard>
-            {/* Arka planlar kaldırıldı - Sadece FloatingLines kullanılıyor */}
-            {/* ParticleBackground, Aurora ve soyut dekorasyonlar silindi */}
-
             {/* Sayfa Konteyneri */}
             <div className="relative isolate">
                 {/* Üst Menü */}
@@ -39,7 +38,7 @@ export function ClientLayout({ children }: { children: ReactNode }) {
 
                 {/* Ana İçerik Alanı */}
                 <div className="min-h-screen relative z-10 pt-16">
-                    <main className={isDashboard || isScraper ? '' : 'p-4 lg:p-6 pt-8'}>
+                    <main className={isFullBleed ? '' : 'p-4 lg:p-6 pt-8'}>
                         {children}
                     </main>
                 </div>

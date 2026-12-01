@@ -2,24 +2,18 @@
 
 import dynamic from 'next/dynamic';
 import { Suspense } from 'react';
-import { BarChart3 } from 'lucide-react';
 import type { PriceSummary, ResultsOverview } from '@/types';
 
 // Loading component
 function ChartLoadingSpinner() {
     return (
-        <div className="flex flex-col items-center justify-center py-20 text-gray-400">
-            <div className="relative w-16 h-16 mb-4">
-                <div className="absolute inset-0 border-4 border-blue-500/20 rounded-full"></div>
-                <div className="absolute inset-0 border-4 border-blue-500/80 border-t-transparent rounded-full animate-spin"></div>
-            </div>
-            <BarChart3 className="w-12 h-12 opacity-50 mb-2" />
-            <p className="text-sm">Grafikler yükleniyor...</p>
+        <div role="status" className="border-2 border-ink px-5 py-16 text-center font-imar text-sm text-ink-2">
+            Grafikler yükleniyor...
         </div>
     );
 }
 
-// Lazy load the heavy Chart.js component
+// Lazy load the chart component
 const loadResultsChartsInner = () => import('./ResultsChartsInner');
 
 export function preloadResultsCharts(): void {

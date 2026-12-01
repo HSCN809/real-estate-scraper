@@ -3,8 +3,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { geoMercator, geoPath } from 'd3-geo';
-import { Building2, Loader2, MapPin, X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import { getDistrictGeoJSON } from '@/lib/api';
+import { CATEGORY_COLOR, colorOf } from '@/lib/categoryColor';
 
 export interface CityDistrictStat {
     name: string;
@@ -199,11 +200,6 @@ export default function CityCompassPanel({
         [histogram]
     );
 
-    const maxRoomCount = useMemo(
-        () => Math.max(1, ...roomStats.map((r) => r.count)),
-        [roomStats]
-    );
-
     const mapPaths = useMemo(() => {
         const mapW = 420;
         const mapH = 340;
@@ -299,15 +295,15 @@ export default function CityCompassPanel({
     }, [hoveredDistrictKey, mapPaths, hoveredDistrictStat]);
 
     const getDistrictFill = (key: string): string => {
-        if (hoveredDistrictKey === key) return '#38bdf8';
+        if (hoveredDistrictKey === key) return 'var(--color-ink)';
         const match = districtByKey.get(key);
-        if (!match) return '#1e293b';
+        if (!match) return '#FFFFFF';
         const val = match[districtMetric];
-        if (val === null || val <= 0) return '#334155';
+        if (val === null || val <= 0) return '#FFFFFF';
         const ratio = val / maxDistrictVal;
-        if (ratio >= 0.72) return '#059669';
-        if (ratio >= 0.4) return '#10b981';
-        return '#34d399';
+        if (ratio >= 0.72) return 'var(--color-konut-deep)';
+        if (ratio >= 0.4) return 'var(--color-konut)';
+        return 'var(--color-highlight)';
     };
 
     const metricTitle =
@@ -319,83 +315,87 @@ export default function CityCompassPanel({
 
     if (typeof document === 'undefined') return null;
 
+    const hatch = `repeating-linear-gradient(-45deg, var(--color-konut) 0 8px, #FFFFFF 8px 11px)`;
+    const eyebrow = 'text-xs font-bold uppercase tracking-[0.04em] text-ink-2';
+    const sectionHead = 'mb-2.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1';
+    const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink';
+
     return createPortal(
         <div
-            className="fixed inset-0 z-[100] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 lg:p-8"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-ink/55 p-3 sm:p-6"
             onClick={onClose}
             role="dialog"
             aria-modal="true"
             aria-label={`${cityName} piyasa istatistikleri`}
         >
             <div
-                className="w-full max-w-6xl max-h-[90vh] lg:h-[84vh] rounded-2xl bg-slate-900 border border-white/10 shadow-2xl overflow-hidden flex flex-col text-slate-100"
+                className="flex max-h-full w-full max-w-[1240px] flex-col overflow-hidden border-2 border-ink bg-white font-imar tabular-nums text-ink"
                 onClick={(e) => e.stopPropagation()}
             >
-                {/* Modal Top Header */}
-                <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-white/10">
-                    <div className="flex items-center gap-3.5 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-slate-800 border border-white/10 flex items-center justify-center shrink-0">
-                            <Building2 className="w-5 h-5 text-sky-400" />
+                <div className="flex shrink-0 items-stretch border-b-2 border-ink">
+                    <div className="min-w-0 flex-1 px-4 py-4 sm:px-6">
+                        <div className="flex flex-wrap items-baseline gap-3">
+                            <h2 className="text-[30px] font-extrabold leading-tight tracking-[-0.02em]">{cityName}</h2>
+                            {activeFilters.map((label) => (
+                                <span
+                                    key={label}
+                                    className="inline-flex items-center gap-1.5 border-[1.5px] border-ink px-2 py-0.5 text-xs font-bold"
+                                >
+                                    {CATEGORY_COLOR.some(([key]) => label.includes(key)) && (
+                                        <span
+                                            aria-hidden="true"
+                                            className="inline-block size-2.5 shrink-0 border-[1.5px] border-ink"
+                                            style={{ backgroundColor: colorOf(label) }}
+                                        />
+                                    )}
+                                    {label}
+                                </span>
+                            ))}
                         </div>
-                        <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <h2 className="text-xl font-bold tracking-tight text-white">{cityName}</h2>
-                                {activeFilters.map((label) => (
-                                    <span
-                                        key={label}
-                                        className="px-2 py-0.5 text-xs font-medium rounded-md bg-slate-800 text-slate-300 border border-white/10"
-                                    >
-                                        {label}
-                                    </span>
-                                ))}
-                            </div>
-                            <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
-                                {loading
-                                    ? 'Şehir istatistikleri hesaplanıyor...'
-                                    : `${activeDistrictCount} aktif ilçede ${(cityStats?.total_listings ?? 0).toLocaleString('tr-TR')} ilan${top3Share !== null && districtStats.length > 3 ? ` · İlk 3 ilçe arzın %${top3Share}'i` : ''}`}
-                            </p>
-                        </div>
+                        <p className="mt-1 text-ink-2">
+                            {loading
+                                ? 'Şehir istatistikleri hesaplanıyor...'
+                                : `${activeDistrictCount} aktif ilçede ${(cityStats?.total_listings ?? 0).toLocaleString('tr-TR')} ilan${top3Share !== null && districtStats.length > 3 ? ` · İlk 3 ilçe arzın %${top3Share}'i` : ''}`}
+                        </p>
                     </div>
 
                     <button
                         type="button"
                         onClick={onClose}
                         aria-label="Modalı kapat"
-                        className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-white/10 flex items-center justify-center transition-colors"
+                        className={`flex w-14 shrink-0 items-center justify-center border-l-2 border-ink hover:bg-highlight sm:w-[76px] ${focusRing}`}
                     >
-                        <X className="w-4 h-4" />
+                        <X className="size-5" strokeWidth={2.4} aria-hidden="true" />
                     </button>
                 </div>
 
-                {/* Split Modal Body: Left Fixed District Map + Right Scrollable Charts */}
-                <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto lg:overflow-hidden">
+                <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[440px_minmax(0,1fr)]">
                     {/* Left: District Map */}
-                    <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-white/10 p-5 flex flex-col justify-between gap-4 bg-slate-950/40 min-h-[280px] lg:min-h-0">
-                        <div className="flex items-center justify-between gap-2">
-                            <div>
-                                <h3 className="text-sm font-semibold text-white">İlçe Haritası</h3>
-                                <p className="text-xs text-slate-400">Renk ölçeği: {metricTitle}</p>
-                            </div>
+                    <div className="flex flex-col gap-3.5 border-b-2 border-ink p-5 lg:border-b-0 lg:border-r-2">
+                        <div className="flex items-baseline justify-between gap-3">
+                            <h3 className="text-sm font-bold">İlçe haritası</h3>
                             {districtGeo && (
-                                <span className="text-xs text-slate-400 tabular-nums">
-                                    {districtGeo.features.length} ilçe
-                                </span>
+                                <span className="text-[13px] text-ink-2">{districtGeo.features.length} ilçe</span>
                             )}
                         </div>
+                        <p className="-mt-2 text-[13px] text-ink-2">Renk ölçeği: {metricTitle}</p>
 
-                        <div className="flex-1 min-h-[200px] flex items-center justify-center">
+                        <div
+                            className="flex min-h-[200px] items-center justify-center border border-rule"
+                            style={{
+                                backgroundImage:
+                                    'repeating-linear-gradient(45deg, #FFFFFF 0 14px, var(--color-paper-2) 14px 15px)',
+                            }}
+                        >
                             {geoLoading ? (
-                                <div
-                                    role="status"
-                                    className="flex flex-col items-center gap-3 text-sm text-slate-400"
-                                >
-                                    <Loader2 className="w-7 h-7 animate-spin text-sky-400" aria-hidden="true" />
+                                <div role="status" className="flex flex-col items-center gap-3 text-sm text-ink-2">
+                                    <Loader2 className="size-7 animate-spin text-ink" aria-hidden="true" />
                                     İlçe haritası yükleniyor...
                                 </div>
                             ) : mapPaths.length > 0 ? (
                                 <svg
                                     viewBox="0 0 420 340"
-                                    className="w-full h-auto max-h-[340px]"
+                                    className="block h-auto max-h-[340px] w-full"
                                     role="img"
                                     aria-label={`${cityName} ilçe dağılım haritası`}
                                 >
@@ -403,91 +403,82 @@ export default function CityCompassPanel({
                                         <path
                                             key={item.id}
                                             d={item.d}
-                                            fill={districtGeo ? getDistrictFill(item.key) : '#059669'}
-                                            stroke={hoveredDistrictKey === item.key ? '#f8fafc' : '#0f172a'}
-                                            strokeWidth={hoveredDistrictKey === item.key ? 1.8 : 0.8}
-                                            className="transition-colors duration-150 cursor-pointer"
+                                            fill={districtGeo ? getDistrictFill(item.key) : 'var(--color-konut)'}
+                                            stroke="var(--color-ink)"
+                                            strokeWidth={hoveredDistrictKey === item.key ? 1.5 : 0.6}
+                                            vectorEffect="non-scaling-stroke"
+                                            className="cursor-pointer"
                                             onMouseEnter={() => setHoveredDistrictKey(item.key)}
                                             onMouseLeave={() => setHoveredDistrictKey(null)}
                                         />
                                     ))}
                                 </svg>
                             ) : (
-                                <p className="text-xs text-slate-400">İlçe sınır verisi yüklenemedi.</p>
+                                <p className="p-4 text-xs text-ink-2">İlçe sınır verisi yüklenemedi.</p>
                             )}
                         </div>
 
-                        {/* Interactive District Readout Strip + Legend */}
-                        <div className="space-y-3 pt-3 border-t border-white/10">
-                            <div className="flex items-center justify-between gap-2 text-xs min-h-[20px]">
-                                {hoveredMapFeatureName ? (
-                                    <>
-                                        <span className="inline-flex items-center gap-1.5 font-semibold text-sky-300 truncate">
-                                            <MapPin className="w-3.5 h-3.5 shrink-0" />
-                                            {hoveredMapFeatureName}
-                                        </span>
-                                        <span className="text-slate-300 tabular-nums shrink-0">
-                                            {hoveredDistrictStat
-                                                ? `${hoveredDistrictStat.count.toLocaleString('tr-TR')} ilan · ${formatFullTRY(hoveredDistrictStat.median_price)}${hoveredDistrictStat.median_price_per_m2 ? ` · ${hoveredDistrictStat.median_price_per_m2.toLocaleString('tr-TR')} ₺/m²` : ''}`
-                                                : 'Kayıtlı ilan yok'}
-                                        </span>
-                                    </>
-                                ) : (
-                                    <span className="text-slate-400">
-                                        İlçe detayı için harita veya sağ liste üzerine gelin
-                                    </span>
-                                )}
-                            </div>
+                        <div className="min-h-[58px] border-2 border-ink bg-paper-2 px-3.5 py-2.5">
+                            {hoveredMapFeatureName ? (
+                                <>
+                                    <p className="font-bold">{hoveredMapFeatureName}</p>
+                                    <p className="mt-0.5 text-sm text-ink-2">
+                                        {hoveredDistrictStat
+                                            ? `${hoveredDistrictStat.count.toLocaleString('tr-TR')} ilan · ${formatFullTRY(hoveredDistrictStat.median_price)}${hoveredDistrictStat.median_price_per_m2 ? ` · ${hoveredDistrictStat.median_price_per_m2.toLocaleString('tr-TR')} ₺/m²` : ''}`
+                                            : 'Kayıtlı ilan yok'}
+                                    </p>
+                                </>
+                            ) : (
+                                <p className="text-sm text-ink-2">
+                                    İlçe detayı için harita veya sağ liste üzerine gelin
+                                </p>
+                            )}
+                        </div>
 
-                            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400">
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="w-3 h-3 rounded-sm bg-slate-800 border border-white/10 inline-block" />
-                                    Veri Yok
+                        <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[13px]">
+                            {[
+                                ['#FFFFFF', 'Veri yok'],
+                                ['var(--color-highlight)', 'Düşük'],
+                                ['var(--color-konut)', 'Orta'],
+                                ['var(--color-konut-deep)', 'Yüksek'],
+                                ['var(--color-ink)', 'Seçili'],
+                            ].map(([color, label]) => (
+                                <span key={label} className="inline-flex items-center gap-1.5">
+                                    <span
+                                        aria-hidden="true"
+                                        className="inline-block size-3.5 shrink-0 border-[1.5px] border-ink"
+                                        style={{ backgroundColor: color }}
+                                    />
+                                    {label}
                                 </span>
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="w-3 h-3 rounded-sm bg-emerald-400 inline-block" />
-                                    Düşük
-                                </span>
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="w-3 h-3 rounded-sm bg-emerald-500 inline-block" />
-                                    Orta
-                                </span>
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="w-3 h-3 rounded-sm bg-emerald-600 inline-block" />
-                                    Yüksek
-                                </span>
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="w-3 h-3 rounded-sm bg-sky-400 inline-block" />
-                                    Seçili
-                                </span>
-                            </div>
+                            ))}
                         </div>
                     </div>
 
-                    {/* Right: Vertically Scrollable KPIs + All Charts */}
-                    <div className="lg:col-span-7 lg:h-full lg:overflow-y-auto min-w-0 divide-y divide-white/10">
+                    {/* Right: KPIs + charts */}
+                    <div className="flex min-w-0 flex-col gap-[22px] px-4 py-5 sm:px-6">
                         {loading && (
-                            <div className="p-6 space-y-5 animate-pulse">
-                                <div className="grid grid-cols-2 gap-4">
+                            <div className="animate-pulse space-y-5">
+                                <div className="grid grid-cols-2 gap-[2px] border-2 border-ink bg-ink">
                                     {[0, 1, 2, 3].map((idx) => (
-                                        <div key={idx} className="h-20 rounded-xl bg-slate-800/70" />
+                                        <div key={idx} className="h-20 bg-paper-2" />
                                     ))}
                                 </div>
-                                <div className="h-14 rounded-xl bg-slate-800/70" />
+                                <div className="h-14 bg-paper-2" />
                                 <div className="space-y-3">
                                     {[0, 1, 2, 3, 4, 5].map((idx) => (
-                                        <div key={idx} className="h-6 rounded-lg bg-slate-800/60" />
+                                        <div key={idx} className="h-6 bg-paper-2" />
                                     ))}
                                 </div>
                             </div>
                         )}
 
                         {!loading && (errorMessage || !stats) && (
-                            <div className="p-10 text-center space-y-2">
-                                <p className="text-sm font-medium text-slate-200">
+                            <div className="space-y-2 p-6 text-center sm:p-10">
+                                <p className="font-bold">
                                     {errorMessage || cityStats?.error || 'Bu şehir için geçerli fiyat verisi bulunamadı.'}
                                 </p>
-                                <p className="text-xs text-slate-400">
+                                <p className="text-sm text-ink-2">
                                     Haritadan başka bir şehir seçebilir veya filtreleri sıfırlayabilirsiniz.
                                 </p>
                             </div>
@@ -495,122 +486,117 @@ export default function CityCompassPanel({
 
                         {!loading && stats && (
                             <>
-                                {/* 4 KPI Grid */}
-                                <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-white/10">
-                                    <div className="px-6 py-4 sm:border-b border-white/10">
-                                        <div className="text-xs text-slate-400">Ortalama Fiyat</div>
-                                        <div className="text-2xl font-bold tabular-nums text-white mt-0.5">
-                                            {formatFullTRY(stats.mean)}
-                                        </div>
-                                        <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
-                                            {skewPercent !== null && Math.abs(skewPercent) >= 15
-                                                ? skewPercent > 0
-                                                    ? `Medyanın +%${skewPercent} üzerinde`
-                                                    : `Medyanın %${Math.abs(skewPercent)} altında`
-                                                : 'Dengeli fiyat dağılımı'}
-                                        </div>
-                                    </div>
-
-                                    <div className="px-6 py-4 sm:border-b border-white/10">
-                                        <div className="text-xs text-slate-400">Medyan Fiyat</div>
-                                        <div className="text-2xl font-bold tabular-nums text-sky-400 mt-0.5">
-                                            {formatFullTRY(stats.median)}
-                                        </div>
-                                        <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
-                                            {districtStats[0]
+                                <div className="grid grid-cols-1 gap-[2px] border-2 border-ink bg-ink sm:grid-cols-2">
+                                    {[
+                                        {
+                                            label: 'Ortalama fiyat',
+                                            value: formatFullTRY(stats.mean),
+                                            sub:
+                                                skewPercent !== null && Math.abs(skewPercent) >= 15
+                                                    ? skewPercent > 0
+                                                        ? `Medyanın +%${skewPercent} üzerinde`
+                                                        : `Medyanın %${Math.abs(skewPercent)} altında`
+                                                    : 'Dengeli fiyat dağılımı',
+                                        },
+                                        {
+                                            label: 'Medyan fiyat',
+                                            value: formatFullTRY(stats.median),
+                                            sub: districtStats[0]
                                                 ? `En yoğun: ${districtStats[0].name} (%${districtStats[0].share_pct})`
-                                                : 'Tipik piyasa değeri'}
-                                        </div>
-                                    </div>
-
-                                    <div className="px-6 py-4">
-                                        <div className="text-xs text-slate-400">Medyan Birim Fiyat</div>
-                                        <div className="text-2xl font-bold tabular-nums text-emerald-400 mt-0.5">
-                                            {cityStats?.median_price_per_m2
+                                                : 'Tipik piyasa değeri',
+                                        },
+                                        {
+                                            label: 'Medyan birim fiyat',
+                                            value: cityStats?.median_price_per_m2
                                                 ? `${cityStats.median_price_per_m2.toLocaleString('tr-TR')} ₺/m²`
-                                                : 'Veri yok'}
-                                        </div>
-                                        <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
-                                            {cityStats?.m2_sample_count
+                                                : 'Veri yok',
+                                            sub: cityStats?.m2_sample_count
                                                 ? `${cityStats.m2_sample_count.toLocaleString('tr-TR')} ilan m² bilgili`
-                                                : 'm² bilgisi bulunamadı'}
+                                                : 'm² bilgisi bulunamadı',
+                                        },
+                                        {
+                                            label: 'Orta %50 bandı (IQR)',
+                                            value: `${formatPrice(stats.q25)} – ${formatPrice(stats.q75)} ₺`,
+                                            sub: `Min ${formatPrice(stats.min)} · Max ${formatPrice(stats.max)} ₺`,
+                                        },
+                                    ].map((kpi) => (
+                                        <div key={kpi.label} className="min-w-0 bg-white px-[18px] py-3.5">
+                                            <p className={eyebrow}>{kpi.label}</p>
+                                            <p className="mt-1.5 break-words text-[26px] font-extrabold leading-none tracking-[-0.02em]">
+                                                {kpi.value}
+                                            </p>
+                                            <p className="mt-1.5 text-[13px] text-ink-2">{kpi.sub}</p>
                                         </div>
-                                    </div>
-
-                                    <div className="px-6 py-4">
-                                        <div className="text-xs text-slate-400">Orta %50 Bandı (IQR)</div>
-                                        <div className="text-2xl font-bold tabular-nums text-white mt-0.5">
-                                            {formatPrice(stats.q25)} – {formatPrice(stats.q75)} ₺
-                                        </div>
-                                        <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
-                                            Min {formatPrice(stats.min)} · Max {formatPrice(stats.max)} ₺
-                                        </div>
-                                    </div>
+                                    ))}
                                 </div>
 
-                                {/* IQR Scale Bar */}
                                 {iqrGeometry && (
-                                    <div className="px-6 py-5 space-y-2.5">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <h3 className="text-sm font-semibold text-white">Çeyrek Aralık Ölçeği (IQR)</h3>
-                                            <span className="text-xs text-slate-400 tabular-nums">
-                                                Q1 {formatPrice(stats.q25)} · Medyan {formatPrice(stats.median)} · Q3{' '}
-                                                {formatPrice(stats.q75)} · Std {formatPrice(stats.std)}
+                                    <div>
+                                        <div className={sectionHead}>
+                                            <h3 className="text-sm font-bold">Çeyrek aralık ölçeği (IQR)</h3>
+                                            <span className="text-[13px] text-ink-2">
+                                                {cityStats?.outlier_count && cityStats?.outlier_threshold
+                                                    ? `${formatPrice(cityStats.outlier_threshold)}+ (${cityStats.outlier_count} üst segment)`
+                                                    : `Max: ${formatPrice(stats.max)} ₺`}
                                             </span>
                                         </div>
-                                        <div className="pt-1">
-                                            <div className="h-3 rounded-full bg-slate-800 relative">
+                                        <div className="relative h-[34px] border-b-2 border-ink">
+                                            <div
+                                                className="absolute left-0 top-4 h-0.5 bg-ink"
+                                                style={{ right: cityStats?.outlier_count ? '8%' : 0 }}
+                                            />
+                                            <div
+                                                className="absolute top-1.5 box-border h-[22px] border-2 border-ink bg-konut"
+                                                style={{
+                                                    left: `${iqrGeometry.q1Pct}%`,
+                                                    width: `${iqrGeometry.iqrWidth}%`,
+                                                }}
+                                            />
+                                            <div
+                                                className="absolute top-0.5 h-[30px] w-[3px] bg-ink"
+                                                style={{ left: `${iqrGeometry.medPct}%` }}
+                                            />
+                                            {cityStats?.outlier_count ? (
                                                 <div
-                                                    className="absolute inset-y-0 rounded-full bg-sky-500/80"
-                                                    style={{
-                                                        left: `${iqrGeometry.q1Pct}%`,
-                                                        width: `${iqrGeometry.iqrWidth}%`,
-                                                    }}
+                                                    className="absolute right-0 top-1.5 box-border h-[22px] w-[8%] border-2 border-ink"
+                                                    style={{ backgroundImage: hatch }}
                                                 />
-                                                <div
-                                                    className="absolute -top-1 -bottom-1 w-1 rounded-full bg-emerald-400"
-                                                    style={{ left: `${iqrGeometry.medPct}%` }}
-                                                />
-                                            </div>
-                                            <div className="flex justify-between text-xs text-slate-400 tabular-nums mt-2 gap-2">
-                                                <span>Min: {formatPrice(stats.min)} ₺</span>
-                                                <span className="text-slate-200 font-medium">
-                                                    Medyan: {formatFullTRY(stats.median)}
-                                                </span>
-                                                <span>
-                                                    {cityStats?.outlier_count && cityStats?.outlier_threshold
-                                                        ? `${formatPrice(cityStats.outlier_threshold)}+ (${cityStats.outlier_count} üst segment)`
-                                                        : `Max: ${formatPrice(stats.max)} ₺`}
-                                                </span>
-                                            </div>
+                                            ) : null}
+                                        </div>
+                                        <p className="mt-1.5 text-[13px] text-ink-2">
+                                            Q1 {formatPrice(stats.q25)} · Medyan {formatPrice(stats.median)} · Q3{' '}
+                                            {formatPrice(stats.q75)} · Std {formatPrice(stats.std)}
+                                        </p>
+                                        <div className="mt-1 flex justify-between gap-2 text-[13px] text-ink-2">
+                                            <span>Min: {formatPrice(stats.min)} ₺</span>
+                                            <span className="font-bold text-ink">
+                                                Medyan: {formatFullTRY(stats.median)}
+                                            </span>
                                         </div>
                                     </div>
                                 )}
 
-                                {/* District Breakdown */}
-                                <div className="px-6 py-5 space-y-3.5">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <h3 className="text-sm font-semibold text-white">
-                                            İlçe Sıralaması ({districtStats.length})
-                                        </h3>
+                                <div>
+                                    <div className={sectionHead}>
+                                        <h3 className="text-sm font-bold">İlçe sıralaması ({districtStats.length})</h3>
                                         {districtStats.length > 0 && (
-                                            <div className="flex gap-1" role="group" aria-label="İlçe sıralama metriği">
+                                            <div className="flex border-2 border-ink" role="group" aria-label="İlçe sıralama metriği">
                                                 {(
                                                     [
                                                         { key: 'median_price', label: 'Medyan ₺' },
                                                         { key: 'median_price_per_m2', label: '₺/m²' },
                                                         { key: 'count', label: 'İlan' },
                                                     ] as const
-                                                ).map((opt) => (
+                                                ).map((opt, i) => (
                                                     <button
                                                         key={opt.key}
                                                         type="button"
                                                         aria-pressed={districtMetric === opt.key}
                                                         onClick={() => setDistrictMetric(opt.key)}
-                                                        className={`px-2.5 py-1 rounded-md text-xs border transition-colors ${
+                                                        className={`px-3 py-1 text-[13px] font-bold ${i > 0 ? 'border-l-2 border-ink' : ''} ${focusRing} ${
                                                             districtMetric === opt.key
-                                                                ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-semibold'
-                                                                : 'bg-slate-800 text-slate-300 border-white/10 hover:bg-slate-700'
+                                                                ? 'bg-ink text-konut'
+                                                                : 'bg-white text-ink hover:bg-highlight'
                                                         }`}
                                                     >
                                                         {opt.label}
@@ -621,8 +607,8 @@ export default function CityCompassPanel({
                                     </div>
 
                                     {sortedDistricts.length > 0 ? (
-                                        <div className="space-y-2">
-                                            {sortedDistricts.map((d) => {
+                                        <div>
+                                            {sortedDistricts.map((d, rank) => {
                                                 const key = toDistrictKey(d.name);
                                                 const isActive = hoveredDistrictKey === key;
                                                 const rawVal = d[districtMetric];
@@ -648,134 +634,100 @@ export default function CityCompassPanel({
                                                         key={d.name}
                                                         onMouseEnter={() => setHoveredDistrictKey(key)}
                                                         onMouseLeave={() => setHoveredDistrictKey(null)}
-                                                        className={`space-y-1 rounded-lg px-2 py-1 -mx-2 transition-colors cursor-default ${
-                                                            isActive ? 'bg-slate-800/80' : ''
+                                                        className={`grid cursor-default grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 border-b border-rule py-1.5 text-sm sm:grid-cols-[1.5rem_minmax(0,9rem)_minmax(0,1fr)_7rem] ${
+                                                            isActive ? 'bg-highlight' : ''
                                                         }`}
                                                     >
-                                                        <div className="flex items-center justify-between gap-2 text-xs">
-                                                            <span className="font-medium text-slate-200 truncate">
-                                                                {d.name}{' '}
-                                                                <span className="text-slate-400 font-normal">
-                                                                    ({subInfo})
-                                                                </span>
-                                                            </span>
-                                                            <span className="font-semibold text-white tabular-nums shrink-0">
-                                                                {rightLabel}
-                                                            </span>
-                                                        </div>
-                                                        <div className="h-2.5 rounded-full bg-slate-800 overflow-hidden">
-                                                            <div
-                                                                className={`h-full rounded-full transition-all duration-300 ${
-                                                                    isActive ? 'bg-sky-300' : 'bg-sky-400'
-                                                                }`}
+                                                        <span className="font-bold text-ink-2">{rank + 1}</span>
+                                                        <span className="truncate font-medium">
+                                                            {d.name} <span className="font-normal text-ink-2">({subInfo})</span>
+                                                        </span>
+                                                        <span className="shrink-0 text-right font-bold sm:order-last">
+                                                            {rightLabel}
+                                                        </span>
+                                                        <span className="col-span-2 col-start-2 block h-3 border-[1.5px] border-ink sm:col-span-1 sm:col-start-auto">
+                                                            <span
+                                                                className="block h-full bg-konut"
                                                                 style={{ width: `${pct}%` }}
                                                             />
-                                                        </div>
+                                                        </span>
                                                     </div>
                                                 );
                                             })}
                                         </div>
                                     ) : (
-                                        <p className="text-xs text-slate-400">İlçe kırılımı verisi bulunamadı.</p>
+                                        <p className="text-sm text-ink-2">İlçe kırılımı verisi bulunamadı.</p>
                                     )}
                                 </div>
 
-                                {/* Fixed-Step Histogram */}
-                                <div className="px-6 py-5 space-y-3.5">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <h3 className="text-sm font-semibold text-white">Gerçek Fiyat Histogramı</h3>
-                                        <span className="text-xs text-slate-400">Sabit fiyat adımları</span>
+                                <div>
+                                    <div className={sectionHead}>
+                                        <h3 className="text-sm font-bold">Gerçek fiyat histogramı</h3>
+                                        <span className="text-[13px] text-ink-2">Sabit fiyat adımları</span>
                                     </div>
-                                    <div className="space-y-2.5">
+                                    <div className="space-y-2">
                                         {histogram.map((bin, idx) => {
                                             const width = Math.max(4, Math.round((bin.percentage / maxHistPct) * 100));
-                                            const barColor = bin.is_peak
-                                                ? 'bg-emerald-400'
-                                                : bin.is_tail
-                                                  ? 'bg-amber-400/80'
-                                                  : 'bg-sky-500/80';
+                                            const tail = bin.is_tail && !bin.is_peak;
                                             return (
                                                 <div key={`${bin.range}-${idx}`} className="flex items-center gap-3 text-xs">
-                                                    <div
-                                                        className="w-28 sm:w-32 shrink-0 text-slate-400 truncate tabular-nums"
-                                                        title={bin.range}
-                                                    >
+                                                    <div className="w-28 shrink-0 truncate text-ink-2 sm:w-32" title={bin.range}>
                                                         {bin.range}
                                                     </div>
-                                                    <div className="flex-1 h-5 rounded-md bg-slate-800 overflow-hidden">
+                                                    <div className="h-5 flex-1">
                                                         <div
-                                                            className={`h-full rounded-md ${barColor} transition-all duration-300`}
-                                                            style={{ width: `${width}%` }}
+                                                            className={`h-full border-[1.5px] border-ink ${bin.is_peak ? 'bg-ink' : 'bg-konut'}`}
+                                                            style={{
+                                                                width: `${width}%`,
+                                                                ...(tail ? { backgroundImage: hatch } : {}),
+                                                            }}
                                                         />
                                                     </div>
-                                                    <div className="w-24 text-right tabular-nums shrink-0">
-                                                        <span className="font-semibold text-white">
-                                                            {bin.count.toLocaleString('tr-TR')}
-                                                        </span>
-                                                        <span className="text-slate-400 ml-1">(%{bin.percentage})</span>
+                                                    <div className="w-24 shrink-0 text-right">
+                                                        <span className="font-bold">{bin.count.toLocaleString('tr-TR')}</span>
+                                                        <span className="ml-1 text-ink-2">(%{bin.percentage})</span>
                                                     </div>
                                                 </div>
                                             );
                                         })}
                                     </div>
+                                    <p className="mt-1.5 text-xs text-ink-2">Siyah: en yoğun aralık · taralı: üst segment</p>
                                 </div>
 
-                                {/* Room Breakdown */}
                                 {roomStats.length > 0 && (
-                                    <div className="px-6 py-5 space-y-3.5">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <h3 className="text-sm font-semibold text-white">
-                                                Oda Sayısı Bazlı Arz &amp; Medyan Fiyat
-                                            </h3>
-                                            <span className="text-xs text-slate-400 tabular-nums">
-                                                {roomStats.length} kategori
-                                            </span>
+                                    <div>
+                                        <div className={sectionHead}>
+                                            <h3 className="text-sm font-bold">Oda sayısı bazlı arz &amp; medyan fiyat</h3>
+                                            <span className="text-[13px] text-ink-2">{roomStats.length} kategori</span>
                                         </div>
-                                        <div className="space-y-2.5">
-                                            {roomStats.map((room) => {
-                                                const w = Math.max(5, Math.round((room.count / maxRoomCount) * 100));
-                                                return (
-                                                    <div key={room.room_type} className="flex items-center gap-3 text-xs">
-                                                        <div className="w-16 shrink-0 font-medium text-slate-200 truncate">
-                                                            {room.room_type}
-                                                        </div>
-                                                        <div className="flex-1 h-4 rounded bg-slate-800 overflow-hidden">
-                                                            <div
-                                                                className="h-full rounded bg-indigo-400"
-                                                                style={{ width: `${w}%` }}
-                                                            />
-                                                        </div>
-                                                        <div className="w-32 text-right tabular-nums shrink-0 text-slate-200">
-                                                            <span className="font-semibold">
-                                                                {room.count.toLocaleString('tr-TR')}
-                                                            </span>
-                                                            <span className="text-slate-400">
-                                                                {' '}
-                                                                · {formatFullTRY(room.median_price)}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* Footer */}
-                                {platformSummary && (
-                                    <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-                                        <span>Kaynaklar: {platformSummary}</span>
-                                        <span className="tabular-nums">
-                                            {cityStats?.outlier_count
-                                                ? `Üst segment oranı %${((cityStats.outlier_count / Math.max(1, stats.count)) * 100).toFixed(1)}`
-                                                : 'Normal dağılım'}
-                                        </span>
+                                        {roomStats.map((room) => (
+                                            <div
+                                                key={room.room_type}
+                                                className="flex justify-between gap-3 border-b border-rule py-1.5 text-sm"
+                                            >
+                                                <b>{room.room_type}</b>
+                                                <span>
+                                                    {room.count.toLocaleString('tr-TR')} · {formatFullTRY(room.median_price)}
+                                                </span>
+                                            </div>
+                                        ))}
                                     </div>
                                 )}
                             </>
                         )}
                     </div>
                 </div>
+
+                {!loading && stats && platformSummary && (
+                    <div className="flex shrink-0 flex-wrap justify-between gap-3 border-t-2 border-ink px-4 py-2.5 text-[13px] text-ink-2 sm:px-6">
+                        <span>Kaynaklar: {platformSummary}</span>
+                        <span>
+                            {cityStats?.outlier_count
+                                ? `Üst segment oranı %${((cityStats.outlier_count / Math.max(1, stats.count)) * 100).toFixed(1)}`
+                                : 'Normal dağılım'}
+                        </span>
+                    </div>
+                )}
             </div>
         </div>,
         document.body

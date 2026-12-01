@@ -1,280 +1,194 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { ArtCard } from '@/components/ui/ArtCard';
-import {
-    Chart as ChartJS,
-    CategoryScale,
-    LinearScale,
-    BarElement,
-    Title,
-    Tooltip,
-    Legend,
-    ArcElement,
-} from 'chart.js';
-import { Bar, Doughnut, Pie } from 'react-chartjs-2';
+import { BarChart3 } from 'lucide-react';
+import { colorOf } from '@/lib/categoryColor';
 import type { ResultsChartsProps } from './ResultsCharts';
-import { BarChart3, PieChart, TrendingUp, Building2, MapPin, DollarSign, Layers } from 'lucide-react';
 
-// Chart.js bileşenlerini kaydet
-ChartJS.register(
-    CategoryScale,
-    LinearScale,
-    BarElement,
-    Title,
-    Tooltip,
-    Legend,
-    ArcElement
-);
+const HATCH = 'repeating-linear-gradient(-45deg, var(--color-konut) 0 8px, #fff 8px 11px)';
 
-// Grafik renkleri
-const COLORS = {
-    blue: 'rgba(59, 130, 246, 0.8)',
-    blueBg: 'rgba(59, 130, 246, 0.2)',
-    emerald: 'rgba(16, 185, 129, 0.8)',
-    emeraldBg: 'rgba(16, 185, 129, 0.2)',
-    purple: 'rgba(139, 92, 246, 0.8)',
-    purpleBg: 'rgba(139, 92, 246, 0.2)',
-    amber: 'rgba(245, 158, 11, 0.8)',
-    amberBg: 'rgba(245, 158, 11, 0.2)',
-    pink: 'rgba(236, 72, 153, 0.8)',
-    pinkBg: 'rgba(236, 72, 153, 0.2)',
-    cyan: 'rgba(6, 182, 212, 0.8)',
-    cyanBg: 'rgba(6, 182, 212, 0.2)',
-    orange: 'rgba(249, 115, 22, 0.8)',
-    orangeBg: 'rgba(249, 115, 22, 0.2)',
-    slate: 'rgba(100, 116, 139, 0.8)',
-    slateBg: 'rgba(100, 116, 139, 0.2)',
+const categoryId = (label: string) => label.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const fmtCount = (n: number) => n.toLocaleString('tr-TR');
+const formatPrice = (price: number) => {
+    if (price >= 1000000) return (price / 1000000).toFixed(1) + 'M';
+    if (price >= 1000) return (price / 1000).toFixed(0) + 'K';
+    return price.toFixed(0);
 };
 
-const CHART_PALETTE = [
-    COLORS.blue, COLORS.emerald, COLORS.purple, COLORS.amber,
-    COLORS.pink, COLORS.cyan, COLORS.orange, COLORS.slate,
-    'rgba(34, 197, 94, 0.8)', 'rgba(239, 68, 68, 0.8)'
-];
-
-// Ortak grafik seçenekleri
-const commonOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-        legend: {
-            labels: {
-                color: '#94a3b8',
-                font: { size: 12 }
-            }
-        },
-        tooltip: {
-            backgroundColor: 'rgba(15, 23, 42, 0.9)',
-            titleColor: '#f1f5f9',
-            bodyColor: '#cbd5e1',
-            borderColor: 'rgba(100, 116, 139, 0.3)',
-            borderWidth: 1,
-        }
-    },
-    scales: {
-        x: {
-            ticks: { color: '#64748b' },
-            grid: { color: 'rgba(100, 116, 139, 0.1)' }
-        },
-        y: {
-            ticks: { color: '#64748b' },
-            grid: { color: 'rgba(100, 116, 139, 0.1)' }
-        }
-    }
+const platformFill = (name: string) => {
+    const n = name.toLowerCase();
+    if (n.includes('emlakjet')) return 'var(--color-ink)';
+    if (n.includes('hepsi')) return '#fff';
+    return 'var(--color-paper-2)';
 };
 
+interface Row { name: string; value: number; label: string; fill?: string }
 
-function ChartCard({ title, icon: Icon, children, className = '' }: {
+function Card({ title, sub, className = '', children }: {
     title: string;
-    icon: React.ElementType;
-    children: React.ReactNode;
+    sub?: string;
     className?: string;
+    children: React.ReactNode;
 }) {
     return (
-        <ArtCard glowColor="blue" className={`h-[360px] flex flex-col ${className}`}>
-            <div className="flex items-center gap-3 mb-4">
-                <div className="p-2 bg-blue-500/20 rounded-lg">
-                    <Icon className="w-5 h-5 text-blue-400" aria-hidden="true" />
+        <section className={`border-2 border-ink min-w-0 ${className}`}>
+            <div className="flex flex-wrap items-baseline gap-x-3 px-5 py-3 border-b-2 border-ink">
+                <h2 className="text-base font-bold">
+                    {title}
+                    {sub && <span className="font-normal text-ink-2"> · {sub}</span>}
+                </h2>
+            </div>
+            <div className="px-5 py-[18px]">{children}</div>
+        </section>
+    );
+}
+
+// Değerler görünür metin satırı olduğu için çubuklar ayrıca etiketlenmez.
+function HBars({ rows }: { rows: Row[] }) {
+    const max = Math.max(...rows.map((r) => r.value), 1);
+    return (
+        <div>
+            {rows.map((r) => (
+                <div key={r.name} className="grid grid-cols-[96px_minmax(0,1fr)_auto] items-center gap-2.5 py-[5px] text-sm">
+                    <span className="font-medium truncate" title={r.name}>{r.name}</span>
+                    <span className="h-[18px] border-l-2 border-ink">
+                        <span
+                            className="block h-full border-[1.5px] border-l-0 border-ink box-border bg-konut"
+                            style={{ width: `${(r.value / max) * 100}%`, ...(r.fill ? { background: r.fill } : {}) }}
+                        />
+                    </span>
+                    <span className="text-right font-bold">{r.label}</span>
                 </div>
-                <h3 className="text-lg font-bold text-white">{title}</h3>
+            ))}
+        </div>
+    );
+}
+
+// Çubuk dekoratif; veriyi alttaki lejant listesi taşır.
+function StackedBar({ items }: { items: { name: string; value: number; fill: string }[] }) {
+    const total = items.reduce((s, i) => s + i.value, 0);
+    return (
+        <>
+            <div className="flex h-10 border-2 border-ink" aria-hidden="true">
+                {items.filter((i) => i.value > 0).map((i, idx) => (
+                    <span
+                        key={i.name}
+                        className={idx > 0 ? 'border-l-2 border-ink' : ''}
+                        style={{ width: `${(i.value / total) * 100}%`, background: i.fill }}
+                    />
+                ))}
             </div>
-            <div className="flex-1 min-h-0">
-                {children}
-            </div>
-        </ArtCard>
+            <ul className="mt-3.5 m-0 p-0 list-none">
+                {items.map((i) => (
+                    <li key={i.name} className="flex items-center gap-2.5 py-[7px] border-b border-rule text-sm">
+                        <span aria-hidden="true" className="w-3.5 h-3.5 shrink-0 border-[1.5px] border-ink" style={{ background: i.fill }} />
+                        <span className="flex-1 min-w-0 font-medium truncate">{i.name}</span>
+                        <b>{fmtCount(i.value)}</b>
+                        <span className="w-11 text-right text-ink-2">%{total ? Math.round((i.value / total) * 100) : 0}</span>
+                    </li>
+                ))}
+            </ul>
+        </>
     );
 }
 
 export default function ResultsChartsInner({ overview, priceData, categoryFilter, listingTypeFilter }: ResultsChartsProps) {
     const showPriceCharts = categoryFilter !== 'all' && listingTypeFilter !== 'all';
 
-    const { cityDistributionData, platformData, listingTypeData, categoryData } = useMemo(() => {
-        const topCities = overview.cities.slice(0, 10);
-        return {
-            cityDistributionData: {
-                labels: topCities.map(({ city }) => city),
-                datasets: [{
-                    label: 'İlan Sayısı',
-                    data: topCities.map(({ count }) => count),
-                    backgroundColor: CHART_PALETTE,
-                    borderColor: CHART_PALETTE.map(c => c.replace('0.8', '1')),
-                    borderWidth: 1,
-                }],
-            },
-            platformData: {
-                labels: Object.keys(overview.platforms),
-                datasets: [{
-                    data: Object.values(overview.platforms),
-                    backgroundColor: [COLORS.purple, COLORS.blue, COLORS.emerald],
-                    borderColor: ['rgba(139, 92, 246, 1)', 'rgba(59, 130, 246, 1)', 'rgba(16, 185, 129, 1)'],
-                    borderWidth: 2,
-                }],
-            },
-            listingTypeData: {
-                labels: Object.keys(overview.listing_types),
-                datasets: [{
-                    data: Object.values(overview.listing_types),
-                    backgroundColor: [COLORS.amber, COLORS.orange, COLORS.slate],
-                    borderColor: ['rgba(245, 158, 11, 1)', 'rgba(249, 115, 22, 1)', 'rgba(100, 116, 139, 1)'],
-                    borderWidth: 2,
-                }],
-            },
-            categoryData: {
-                labels: Object.keys(overview.categories),
-                datasets: [{
-                    data: Object.values(overview.categories),
-                    backgroundColor: [COLORS.emerald, COLORS.cyan, COLORS.purple, COLORS.pink],
-                    borderColor: ['rgba(16, 185, 129, 1)', 'rgba(6, 182, 212, 1)', 'rgba(139, 92, 246, 1)', 'rgba(236, 72, 153, 1)'],
-                    borderWidth: 2,
-                }],
-            },
-        };
-    }, [overview]);
+    const { cityRows, platformItems, listingItems, categoryItems } = useMemo(() => ({
+        cityRows: overview.cities.slice(0, 10).map(({ city, count }) => ({ name: city, value: count, label: fmtCount(count) })),
+        platformItems: Object.entries(overview.platforms).map(([name, value]) => ({ name, value, fill: platformFill(name) })),
+        listingItems: Object.entries(overview.listing_types).map(([name, value]) => ({
+            name,
+            value,
+            fill: categoryId(name).includes('kira') ? HATCH : 'var(--color-konut)',
+        })),
+        categoryItems: Object.entries(overview.categories).map(([name, value]) => ({ name, value, fill: colorOf(categoryId(name)) })),
+    }), [overview]);
 
-    const { cityPriceData, priceHistogramData, platformPriceData } = useMemo(() => {
-        const cities = priceData?.cities ?? [];
-        const bins = priceData?.histogram ?? [];
-        const platforms = priceData?.platforms ?? [];
-        const formatPrice = (price: number) => {
-            if (price >= 1000000) return (price / 1000000).toFixed(1) + 'M';
-            if (price >= 1000) return (price / 1000).toFixed(0) + 'K';
-            return price.toFixed(0);
-        };
+    const { cityPriceRows, bins, platformPriceRows } = useMemo(() => {
+        const money = (v: number) => '₺' + formatPrice(Math.round(v));
         return {
-            cityPriceData: {
-                labels: cities.map(({ city }) => city),
-                datasets: [{
-                    label: 'Ortalama Fiyat (₺)',
-                    data: cities.map(({ avg_price }) => Math.round(avg_price)),
-                    backgroundColor: COLORS.emeraldBg,
-                    borderColor: COLORS.emerald,
-                    borderWidth: 2,
-                }],
-            },
-            priceHistogramData: {
-                labels: bins.map(({ min, max }) => formatPrice(min) + ' - ' + formatPrice(max)),
-                datasets: [{
-                    label: 'İlan Sayısı',
-                    data: bins.map(({ count }) => count),
-                    backgroundColor: COLORS.purpleBg,
-                    borderColor: COLORS.purple,
-                    borderWidth: 2,
-                }],
-            },
-            platformPriceData: {
-                labels: platforms.map(({ platform }) => platform),
-                datasets: [{
-                    label: 'Ortalama Fiyat (₺)',
-                    data: platforms.map(({ avg_price }) => Math.round(avg_price)),
-                    backgroundColor: [COLORS.purple, COLORS.blue, COLORS.emerald],
-                    borderColor: ['rgba(139, 92, 246, 1)', 'rgba(59, 130, 246, 1)', 'rgba(16, 185, 129, 1)'],
-                    borderWidth: 2,
-                }],
-            },
+            cityPriceRows: (priceData?.cities ?? []).map(({ city, avg_price }) => ({ name: city, value: avg_price, label: money(avg_price) })),
+            bins: priceData?.histogram ?? [],
+            platformPriceRows: (priceData?.platforms ?? []).map(({ platform, avg_price }) => ({
+                name: platform,
+                value: avg_price,
+                label: money(avg_price),
+                fill: platformFill(platform),
+            })),
         };
     }, [priceData]);
 
-    // Pasta grafik seçenekleri
-    const pieOptions = {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-            legend: {
-                position: 'bottom' as const,
-                labels: {
-                    color: '#94a3b8',
-                    font: { size: 11 },
-                    padding: 15,
-                }
-            },
-            tooltip: commonOptions.plugins.tooltip
-        }
-    };
-
-    // Yatay çubuk grafik seçenekleri
-    const horizontalBarOptions = {
-        ...commonOptions,
-        indexAxis: 'y' as const,
-        plugins: {
-            ...commonOptions.plugins,
-            legend: { display: false }
-        }
-    };
-
     if (overview.cities.length === 0) {
         return (
-            <div className="text-center py-20 text-gray-400">
-                <BarChart3 className="w-16 h-16 mx-auto mb-4 opacity-50" />
+            <div className="text-center py-20 text-ink-2 font-imar">
+                <BarChart3 className="w-16 h-16 mx-auto mb-4 opacity-50" aria-hidden="true" />
                 <p>Grafik oluşturmak için veri bulunamadı</p>
             </div>
         );
     }
 
-    const barOptions = {
-        ...commonOptions,
-        plugins: { ...commonOptions.plugins, legend: { display: false } }
-    };
+    const maxBin = Math.max(...bins.map((b) => b.count), 1);
 
     return (
-        <div className="grid gap-6 lg:grid-cols-2">
-            <ChartCard title="Şehir Bazlı İlan Dağılımı" icon={MapPin}>
-                <Bar data={cityDistributionData} options={horizontalBarOptions} />
-            </ChartCard>
+        <div className="font-imar tabular-nums text-ink grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card title="Şehir bazlı ilan dağılımı" sub="ilk 10">
+                <HBars rows={cityRows} />
+            </Card>
 
-            <ChartCard title="Platform Karşılaştırması" icon={Building2}>
-                <Doughnut data={platformData} options={pieOptions} />
-            </ChartCard>
+            <div className="flex flex-col gap-6 min-w-0">
+                <Card title="Platform karşılaştırması">
+                    <StackedBar items={platformItems} />
+                </Card>
+                <Card title="Satılık ve kiralık">
+                    <StackedBar items={listingItems} />
+                </Card>
+            </div>
 
-            <ChartCard title="Satılık vs Kiralık" icon={Layers}>
-                <Pie data={listingTypeData} options={pieOptions} />
-            </ChartCard>
-
-            <ChartCard title="Kategori Dağılımı" icon={PieChart}>
-                <Doughnut data={categoryData} options={pieOptions} />
-            </ChartCard>
+            <Card title="Kategori dağılımı" className="lg:col-span-2">
+                <StackedBar items={categoryItems} />
+            </Card>
 
             {showPriceCharts ? (
                 <>
-                    <ChartCard title="Şehir Bazlı Ortalama Fiyat" icon={DollarSign} className="lg:col-span-2">
-                        <Bar data={cityPriceData} options={horizontalBarOptions} />
-                    </ChartCard>
+                    <div className="lg:col-span-2 border-b-2 border-ink pb-2">
+                        <h2 className="text-[22px] font-extrabold leading-tight">Fiyat grafikleri</h2>
+                    </div>
 
-                    <ChartCard title="Fiyat Aralığı Dağılımı" icon={BarChart3}>
-                        <Bar data={priceHistogramData} options={barOptions} />
-                    </ChartCard>
+                    <Card title="Şehir bazlı ortalama fiyat" className="lg:col-span-2">
+                        <HBars rows={cityPriceRows} />
+                    </Card>
 
-                    <ChartCard title="Platform Fiyat Karşılaştırması" icon={TrendingUp}>
-                        <Bar data={platformPriceData} options={barOptions} />
-                    </ChartCard>
+                    <Card title="Fiyat aralığı dağılımı">
+                        <div className="flex items-end gap-1 h-[200px] border-b-2 border-l-2 border-ink px-1">
+                            {bins.map((b) => (
+                                <div
+                                    key={`${b.min}-${b.max}`}
+                                    className={`flex-1 min-w-0 border-[1.5px] border-b-0 border-ink ${b.count === maxBin ? 'bg-ink' : 'bg-konut'}`}
+                                    style={{ height: `${(b.count / maxBin) * 100}%` }}
+                                    title={`₺${formatPrice(b.min)} - ₺${formatPrice(b.max)}: ${fmtCount(b.count)}`}
+                                >
+                                    <span className="sr-only">₺{formatPrice(b.min)} - ₺{formatPrice(b.max)}: {fmtCount(b.count)} ilan</span>
+                                </div>
+                            ))}
+                        </div>
+                        {bins.length > 0 && (
+                            <div className="flex justify-between mt-2 text-xs font-bold text-ink-2">
+                                <span>₺{formatPrice(bins[0].min)}</span>
+                                <span>₺{formatPrice(bins[bins.length - 1].max)}</span>
+                            </div>
+                        )}
+                    </Card>
+
+                    <Card title="Platform fiyat karşılaştırması" sub="ortalama">
+                        <HBars rows={platformPriceRows} />
+                    </Card>
                 </>
             ) : (
-                <ArtCard glowColor="blue" className="lg:col-span-2 flex flex-col sm:flex-row items-center justify-center gap-3 py-6 text-center">
-                    <DollarSign className="w-6 h-6 text-gray-500 shrink-0" aria-hidden="true" />
-                    <p className="text-gray-400 text-sm">
-                        Fiyat grafikleri için <span className="text-amber-400">Kategori</span> ve <span className="text-amber-400">İlan Tipi</span> filtresi seçin
-                    </p>
-                </ArtCard>
+                <p className="lg:col-span-2 m-0 border-2 border-ink px-5 py-4 text-sm text-center">
+                    Fiyat grafikleri için <b>Kategori</b> ve <b>İlan Tipi</b> filtresi seçin
+                </p>
             )}
         </div>
     );

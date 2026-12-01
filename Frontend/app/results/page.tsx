@@ -1,31 +1,11 @@
 ﻿'use client';
 
-import { ArtCard } from '@/components/ui/ArtCard';
 import { ResultsMap, preloadResultsMap } from '@/components/ui/ResultsMap';
 import { ResultsCharts, preloadResultsCharts } from '@/components/ui/ResultsCharts';
-import CountUp from '@/components/ui/CountUp';
-import { motion, AnimatePresence } from 'motion/react';
-import { ResultsBackground } from '@/components/ui/ResultsBackground';
-import {
-    FileText,
-    Download,
-    RefreshCw,
-    Database,
-    Search,
-    Trash2,
-    AlertTriangle,
-    MapPin,
-    Eye,
-    X,
-    Filter,
-    Calendar,
-    ChevronLeft,
-    ChevronRight,
-    ChevronsLeft,
-    ChevronsRight
-} from 'lucide-react';
+import { Download, RefreshCw, Trash2, Eye, X, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { useEffect, useState, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { API_BASE_URL, exportToExcel } from '@/lib/api';
 import { apiFetch } from '@/lib/http';
@@ -33,21 +13,13 @@ import { usePriceSummary, useResults, useResultsFilters, useResultsOverview } fr
 import { ScrapeResult } from '@/types';
 import { SearchableDropdown } from '@/components/ui/SearchableDropdown';
 import { formatAppDateTime, formatIstanbulDate } from '@/lib/datetime';
+import { colorOf } from '@/lib/categoryColor';
 
 
-// Animasyon varyantları
-const containerVariants = {
-    hidden: { opacity: 0 },
-    show: {
-        opacity: 1,
-        transition: { staggerChildren: 0.08 },
-    },
-};
+const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink';
 
-const itemVariants = {
-    hidden: { opacity: 0, y: 20 },
-    show: { opacity: 1, y: 0 },
-};
+// 'İşyeri' / 'Devremülk' görünen adlarını colorOf'un beklediği 'isyeri' / 'devremulk' anahtarına indirger.
+const categoryKey = (name?: string) => (name ?? '').toLocaleLowerCase('tr').normalize('NFD').replace(/\p{M}/gu, '');
 
 // Zenginleştirilmiş veri tipi
 interface RichResult extends ScrapeResult {
@@ -278,8 +250,6 @@ export default function ResultsPage() {
     const totalFiles = facets?.total_groups ?? 0;
     const totalRecords = facets?.total_listings ?? 0;
     const latestDate = facets?.last_scrape || '-';
-    // "30.11.2026 20:13" ise saat ayrı ve soluk gösterilir; başka biçim tek parça kalır.
-    const [, scrapeDay = latestDate, scrapeTime] = latestDate.match(/^(.+) (\d{1,2}:\d{2})$/) ?? [];
     const platforms = facets?.platforms ?? [];
     const categories = facets?.categories ?? [];
     const listingTypes = facets?.listing_types ?? [];
@@ -358,776 +328,609 @@ export default function ResultsPage() {
     // isPending yalnızca ilk yüklemede true; Yenile'nin arka plan refetch'i isFetching ile görünür.
     const refreshing = activeResults.isFetching || facetsQuery.isFetching;
 
+    const exportAll = async () => {
+        setExporting(true);
+        try {
+            // Görüntülenen adları DB değerlerine eşle
+            const platformMap: Record<string, string> = { 'HepsiEmlak': 'hepsiemlak', 'Emlakjet': 'emlakjet' };
+            const categoryMap: Record<string, string> = { 'Konut': 'konut', 'Arsa': 'arsa', 'İşyeri': 'isyeri' };
+            const listingMap: Record<string, string> = { 'Satılık': 'satilik', 'Kiralık': 'kiralik' };
+
+            const blob = await exportToExcel({
+                platform: platformMap[platformFilter] || (platformFilter !== 'all' ? platformFilter : undefined),
+                kategori: categoryMap[categoryFilter] || (categoryFilter !== 'all' ? categoryFilter : undefined),
+                ilan_tipi: listingMap[listingTypeFilter] || (listingTypeFilter !== 'all' ? listingTypeFilter : undefined),
+                city: cityFilter.length === 1 ? cityFilter[0] : undefined,
+            });
+
+            // Dosyayı indir
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `export_${formatIstanbulDate(new Date())}.xlsx`;
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(url);
+            document.body.removeChild(a);
+        } catch (err) {
+            alert(err instanceof Error ? err.message : 'Excel export başarısız');
+        } finally {
+            setExporting(false);
+        }
+    };
+
+    const closePreview = () => { setPreviewFile(null); setPreviewResult(null); };
+
+    const tableHead = 'px-3.5 py-2.5 text-xs font-bold uppercase tracking-[0.04em] text-ink-2 border-b-2 border-ink';
+    const iconBtn = `inline-flex h-8 w-8 items-center justify-center border-[1.5px] bg-white ${focusRing}`;
+    const pageBtn = `inline-flex h-9 min-w-9 items-center justify-center border-2 border-ink px-2 sm:h-10 sm:min-w-10 sm:px-3 text-sm font-bold disabled:cursor-not-allowed disabled:bg-paper-2 disabled:text-ink-2 ${focusRing}`;
+    const pageLi = '-ml-[2px] first:ml-0';
+    const dropdownTrigger = (open: boolean) =>
+        `flex min-h-11 w-full items-center justify-between gap-2 border-2 border-ink px-3.5 text-[15px] disabled:cursor-not-allowed disabled:text-ink-2 ${open ? 'bg-highlight' : 'bg-white'} ${focusRing}`;
+    const dropdownPopup = 'absolute left-0 right-0 top-full -mt-[2px] z-50 border-2 border-ink bg-white';
+    const dropdownSearch = 'w-full border-b border-rule px-3.5 py-2.5 text-[15px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink';
+    const dropdownRow = 'flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[15px] hover:bg-paper-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink';
+    const checkbox = (checked: boolean) => (
+        <span aria-hidden="true" className={`inline-flex h-4 w-4 shrink-0 items-center justify-center border-2 border-ink ${checked ? 'bg-ink' : 'bg-white'}`}>
+            {checked && (
+                <svg className="h-2.5 w-2.5 text-konut" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth={2}>
+                    <path d="M1.5 5l2.5 2.5 4.5-5" />
+                </svg>
+            )}
+        </span>
+    );
+    const clearBtn = `min-h-11 border-2 border-danger px-3 text-xs font-bold text-danger ${focusRing}`;
+    const actionBtn = `inline-flex min-h-10 items-center gap-2 border-2 border-ink px-4 text-sm font-bold disabled:opacity-60 ${focusRing}`;
+
     return (
-        <div className="relative min-h-screen bg-black">
-            <ResultsBackground />
+        <div className="min-h-[calc(100vh-4rem)] bg-white text-ink font-imar tabular-nums">
+            <section className="mx-auto flex max-w-[1280px] flex-col gap-5 px-4 py-7 sm:px-6 lg:px-10" aria-labelledby="results-title">
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                    <div>
+                        <p className="text-xs font-bold uppercase tracking-[0.04em] text-ink-2">Son tarama: {latestDate}</p>
+                        <h1 id="results-title" className="mt-0.5 text-[40px] font-extrabold leading-[1.05] tracking-[-0.02em]">Sonuçlar</h1>
+                    </div>
 
-            {/* Dark Gradient Overlay */}
-            <div className="fixed inset-0 z-[1] bg-gradient-to-b from-black/70 via-black/50 to-black/85 pointer-events-none" />
+                    <div className="flex flex-wrap items-center gap-3">
+                        <nav className="flex border-2 border-ink" aria-label="Görünüm">
+                            {([['map', 'Harita'], ['table', 'Tablo'], ['charts', 'Grafikler']] as const).map(([mode, label]) => (
+                                <Link
+                                    key={mode}
+                                    href={`/results?view=${mode}`}
+                                    aria-current={viewMode === mode ? 'page' : undefined}
+                                    className={`flex min-h-10 items-center px-5 text-sm font-bold ${viewMode === mode ? 'bg-ink text-konut' : ''} ${focusRing}`}
+                                >
+                                    {label}
+                                </Link>
+                            ))}
+                        </nav>
 
-            {/* İçerik */}
-            <motion.section
-                className="space-y-8 relative z-10 p-4 md:p-8 md:pt-1 max-w-7xl mx-auto"
-                variants={containerVariants}
-                initial="hidden"
-                animate="show"
-                aria-labelledby="results-title"
-            >
-            {/* Sayfa adı header'daki aktif sekmede görünüyor; başlık yalnızca ekran okuyucular için. */}
-            <h1 id="results-title" className="sr-only">Veri Sonuçları</h1>
+                        <nav className="flex flex-wrap items-center gap-3" aria-label="Sayfa kontrolleri">
+                            <button
+                                type="button"
+                                onClick={fetchResults}
+                                disabled={refreshing}
+                                className={actionBtn}
+                                title="Yenile"
+                                aria-label="Verileri yenile"
+                            >
+                                <RefreshCw className={`h-4 w-4 ${refreshing ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
+                                Yenile
+                            </button>
 
-            {/* Filtreler ve işlemler */}
-            <motion.div variants={itemVariants} className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-4">
-            <form className="flex flex-wrap gap-4 items-end" role="search" aria-label="Veri filtreleri" onSubmit={(e) => e.preventDefault()}>
-                {/* Platform Filtresi */}
-                <SearchableDropdown
-                    id="platform-filter"
-                    label="Platform"
-                    value={platformFilter}
-                    onChange={(value) => { setPlatformFilter(value); setCurrentPage(1); }}
-                    options={platforms}
-                    icon={<Filter className="w-3 h-3" aria-hidden="true" />}
-                    focusRingColor="focus:ring-blue-500"
-                />
+                            <button
+                                type="button"
+                                onClick={exportAll}
+                                disabled={exporting}
+                                className={`${actionBtn} bg-konut`}
+                                title="Excel'e Aktar"
+                                aria-label="Excel'e aktar"
+                            >
+                                <Download className="h-4 w-4" aria-hidden="true" />
+                                Excel
+                            </button>
 
-                {/* İlan Tipi Filtresi */}
-                <SearchableDropdown
-                    id="listing-type-filter"
-                    label="İlan Tipi"
-                    value={listingTypeFilter}
-                    onChange={(value) => { setListingTypeFilter(value); setCurrentPage(1); }}
-                    options={listingTypes}
-                    focusRingColor="focus:ring-amber-500"
-                />
+                            {totalFiles > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowClearConfirm(true)}
+                                    className={`${actionBtn} border-danger text-danger`}
+                                    title="Sonuçları Temizle"
+                                    aria-label="Sonuçları temizle"
+                                >
+                                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                    Temizle
+                                </button>
+                            )}
+                        </nav>
+                    </div>
+                </div>
 
-                {/* Kategori Filtresi */}
-                <SearchableDropdown
-                    id="category-filter"
-                    label="Kategori"
-                    value={categoryFilter}
-                    onChange={(value) => { setCategoryFilter(value); setCurrentPage(1); }}
-                    options={categories}
-                    focusRingColor="focus:ring-emerald-500"
-                />
-
-                {/* Alt Kategori Filtresi */}
-                {subtypes.length > 0 && (
+                <form
+                    className="m-0 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-[2px] border-2 border-ink bg-ink"
+                    role="search"
+                    aria-label="Veri filtreleri"
+                    onSubmit={(e) => e.preventDefault()}
+                >
                     <SearchableDropdown
-                        id="subtype-filter"
-                        label="Alt Kategori"
-                        value={subtypeFilter}
-                        onChange={(value) => { setSubtypeFilter(value); setCurrentPage(1); }}
-                        options={subtypes}
-                        focusRingColor="focus:ring-purple-500"
+                        id="platform-filter"
+                        label="Platform"
+                        value={platformFilter}
+                        onChange={(value) => { setPlatformFilter(value); setCurrentPage(1); }}
+                        options={platforms}
                     />
-                )}
-            </form>
-
-                <nav className="flex flex-wrap items-center gap-3 shrink-0" aria-label="Sayfa kontrolleri">
-                    {/* Excel Dışa Aktarma Butonu */}
-                    <button
-                        onClick={async () => {
-                            setExporting(true);
-                            try {
-                                // Görüntülenen adları DB değerlerine eşle
-                                const platformMap: Record<string, string> = { 'HepsiEmlak': 'hepsiemlak', 'Emlakjet': 'emlakjet' };
-                                const categoryMap: Record<string, string> = { 'Konut': 'konut', 'Arsa': 'arsa', 'İşyeri': 'isyeri' };
-                                const listingMap: Record<string, string> = { 'Satılık': 'satilik', 'Kiralık': 'kiralik' };
-
-                                const blob = await exportToExcel({
-                                    platform: platformMap[platformFilter] || (platformFilter !== 'all' ? platformFilter : undefined),
-                                    kategori: categoryMap[categoryFilter] || (categoryFilter !== 'all' ? categoryFilter : undefined),
-                                    ilan_tipi: listingMap[listingTypeFilter] || (listingTypeFilter !== 'all' ? listingTypeFilter : undefined),
-                                    city: cityFilter.length === 1 ? cityFilter[0] : undefined,
-                                });
-
-                                // Dosyayı indir
-                                const url = window.URL.createObjectURL(blob);
-                                const a = document.createElement('a');
-                                a.href = url;
-                                a.download = `export_${formatIstanbulDate(new Date())}.xlsx`;
-                                document.body.appendChild(a);
-                                a.click();
-                                window.URL.revokeObjectURL(url);
-                                document.body.removeChild(a);
-                            } catch (err) {
-                                alert(err instanceof Error ? err.message : 'Excel export başarısız');
-                            } finally {
-                                setExporting(false);
-                            }
-                        }}
-                        disabled={exporting}
-                        className="px-4 py-2.5 rounded-xl bg-green-500/10 border border-green-500/30 hover:bg-green-500/20 transition-all flex items-center gap-2"
-                        title="Excel'e Aktar"
-                        aria-label="Excel'e aktar"
-                    >
-                        <Download className={`w-4 h-4 text-green-400 ${exporting ? 'animate-pulse' : ''}`} aria-hidden="true" />
-                        <span className="text-sm font-medium text-green-400">Excel</span>
-                    </button>
-
-                    {totalFiles > 0 && (
-                        <button
-                            onClick={() => setShowClearConfirm(true)}
-                            className="px-4 py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 transition-all flex items-center gap-2"
-                            title="Sonuçları Temizle"
-                            aria-label="Sonuçları temizle"
-                        >
-                            <Trash2 className="w-4 h-4 text-red-400" aria-hidden="true" />
-                            <span className="text-sm font-medium text-red-400">Temizle</span>
-                        </button>
+                    <SearchableDropdown
+                        id="listing-type-filter"
+                        label="İlan Tipi"
+                        value={listingTypeFilter}
+                        onChange={(value) => { setListingTypeFilter(value); setCurrentPage(1); }}
+                        options={listingTypes}
+                    />
+                    <SearchableDropdown
+                        id="category-filter"
+                        label="Kategori"
+                        value={categoryFilter}
+                        onChange={(value) => { setCategoryFilter(value); setCurrentPage(1); }}
+                        options={categories}
+                    />
+                    {subtypes.length > 0 && (
+                        <SearchableDropdown
+                            id="subtype-filter"
+                            label="Alt Kategori"
+                            value={subtypeFilter}
+                            onChange={(value) => { setSubtypeFilter(value); setCurrentPage(1); }}
+                            options={subtypes}
+                        />
                     )}
+                </form>
 
-                    <button
-                        onClick={fetchResults}
-                        disabled={refreshing}
-                        className="px-4 py-2.5 rounded-xl bg-slate-800/50 border border-slate-700/50 hover:bg-slate-700/50 transition-all flex items-center gap-2"
-                        title="Yenile"
-                        aria-label="Verileri yenile"
-                    >
-                        <RefreshCw className={`w-4 h-4 text-gray-300 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
-                        <span className="text-sm font-medium text-gray-300">Yenile</span>
-                    </button>
-                </nav>
-            </motion.div>
+                {/* Son tarama tarihi üstteki eyebrow'da; burada tekrarlanırsa e2e getByText iki eşleşme bulur. */}
+                <section aria-label="Özet istatistikler">
+                    <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-[2px] border-2 border-ink bg-ink">
+                        <div className="flex items-baseline justify-between gap-3 bg-white px-5 py-3.5">
+                            <dt className="text-xs font-bold uppercase tracking-[0.04em] text-ink-2">Toplam İlan</dt>
+                            <dd className="m-0 text-[28px] font-extrabold leading-none tracking-[-0.02em]" aria-label={`Toplam ilan sayısı: ${totalRecords.toLocaleString()}`}>
+                                {totalRecords.toLocaleString('tr-TR')}
+                            </dd>
+                        </div>
+                        <div className="flex items-baseline justify-between gap-3 bg-white px-5 py-3.5">
+                            <dt className="text-xs font-bold uppercase tracking-[0.04em] text-ink-2">Şehir</dt>
+                            <dd className="m-0 text-[28px] font-extrabold leading-none tracking-[-0.02em]">{uniqueCities.toLocaleString('tr-TR')}</dd>
+                        </div>
+                        <div className="flex items-baseline justify-between gap-3 bg-white px-5 py-3.5">
+                            <dt className="text-xs font-bold uppercase tracking-[0.04em] text-ink-2">Dosya</dt>
+                            <dd className="m-0 text-[28px] font-extrabold leading-none tracking-[-0.02em]">{totalFiles.toLocaleString('tr-TR')}</dd>
+                        </div>
+                    </dl>
+                </section>
 
-            {/* Özet İstatistikler: yarı saydam tek panel; ayraçlar 2x2 (mobil) ve 4'lü (md) düzene göre */}
-            <motion.section variants={itemVariants} aria-label="Özet istatistikler">
-                <dl className="grid grid-cols-2 md:grid-cols-4 rounded-2xl border border-slate-700/50 bg-slate-950/50 text-center">
-                    <div className="border-slate-700/50 border-r border-b md:border-b-0 px-5 py-4">
-                        <dt className="flex items-center justify-center gap-2 text-sm text-slate-400">
-                            <Database className="w-4 h-4 text-slate-500" aria-hidden="true" />
-                            Toplam İlan
-                        </dt>
-                        <dd className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-slate-50" aria-label={`Toplam ilan sayısı: ${totalRecords.toLocaleString()}`}>
-                            <CountUp to={totalRecords} duration={2} separator="." />
-                        </dd>
-                    </div>
-                    <div className="border-slate-700/50 border-b md:border-b-0 md:border-r px-5 py-4">
-                        <dt className="flex items-center justify-center gap-2 text-sm text-slate-400">
-                            <MapPin className="w-4 h-4 text-slate-500" aria-hidden="true" />
-                            Şehir
-                        </dt>
-                        <dd className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-slate-50">
-                            <CountUp to={uniqueCities} duration={1.5} delay={0.2} />
-                        </dd>
-                    </div>
-                    <div className="border-slate-700/50 border-r px-5 py-4">
-                        <dt className="flex items-center justify-center gap-2 text-sm text-slate-400">
-                            <FileText className="w-4 h-4 text-slate-500" aria-hidden="true" />
-                            Dosya
-                        </dt>
-                        <dd className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-slate-50">
-                            <CountUp to={totalFiles} duration={1.5} delay={0.3} />
-                        </dd>
-                    </div>
-                    <div className="px-5 py-4">
-                        <dt className="flex items-center justify-center gap-2 text-sm text-slate-400">
-                            <Calendar className="w-4 h-4 text-slate-500" aria-hidden="true" />
-                            Son Tarama
-                        </dt>
-                        <dd className="mt-2 flex flex-wrap items-baseline justify-center gap-x-2 tabular-nums">
-                            <time className="text-xl lg:text-3xl font-semibold tracking-tight text-slate-50">{scrapeDay}</time>
-                            {scrapeTime && <span className="text-base text-slate-400">{scrapeTime}</span>}
-                        </dd>
-                    </div>
-                </dl>
-            </motion.section>
-
-            {/* İçerik */}
-            <motion.main className="min-h-[400px]" variants={containerVariants} initial="show" animate="show" aria-live="polite">
-                {loading ? (
-                    <div className="flex flex-col items-center justify-center py-20 gap-4">
-                        <div className="w-12 h-12 border-4 border-blue-500/30 border-t-blue-500 rounded-full animate-spin"></div>
-                        <p className="text-gray-400 animate-pulse">Veriler yükleniyor...</p>
-                    </div>
-                ) : error ? (
-                    <ArtCard glowColor="pink" className="text-center py-16 max-w-lg mx-auto">
-                        <div className="flex flex-col items-center gap-6">
-                            <div className="w-20 h-20 rounded-full bg-red-500/10 flex items-center justify-center">
-                                <FileText className="w-10 h-10 text-red-500" />
-                            </div>
-                            <div>
-                                <h3 className="text-xl font-bold text-white mb-2">Veri Alınamadı</h3>
-                                <p className="text-gray-400">{error}</p>
-                            </div>
-                            <button onClick={fetchResults} className="px-8 py-3 rounded-xl bg-red-500/10 text-red-400 border border-red-500/20">
+                <main className="min-h-[400px]" aria-live="polite">
+                    {loading ? (
+                        <p className="border-2 border-ink px-5 py-16 text-center font-bold">Veriler yükleniyor...</p>
+                    ) : error ? (
+                        <div className="mx-auto flex max-w-lg flex-col items-center gap-4 border-2 border-danger px-5 py-12 text-center">
+                            <h3 className="text-xl font-extrabold text-danger">Veri Alınamadı</h3>
+                            <p className="text-ink-2">{error}</p>
+                            <button type="button" onClick={fetchResults} className={`${actionBtn} border-danger text-danger`}>
                                 Tekrar Dene
                             </button>
                         </div>
-                    </ArtCard>
-                ) : totalFiles === 0 || (!tableView && !overview?.cities.length) ? (
-                    <motion.div variants={itemVariants}>
-                        <ArtCard glowColor="blue" className="text-center py-20">
-                            <div className="flex flex-col items-center gap-6 max-w-md mx-auto">
-                                <div className="w-24 h-24 rounded-full bg-slate-800/50 flex items-center justify-center">
-                                    <Search className="w-12 h-12 text-gray-600" />
-                                </div>
-                                <div>
-                                    <h3 className="text-2xl font-bold text-white mb-3">Henüz Sonuç Yok</h3>
-                                    <p className="text-gray-400">Yeni bir tarama başlatarak emlak verilerini toplamaya başlayın.</p>
-                                </div>
-                            </div>
-                        </ArtCard>
-                    </motion.div>
-                ) : viewMode === 'map' ? (
-                    /* Harita Görünümü */
-                    <motion.figure variants={itemVariants} aria-label="Sonuçlar haritası">
-                        <ResultsMap
-                            results={overview?.cities ?? []}
-                            platformFilter={platformFilter}
-                            categoryFilter={categoryFilter}
-                            listingTypeFilter={listingTypeFilter}
-                            subtypeFilter={subtypeFilter}
-                        />
-                    </motion.figure>
-                ) : viewMode === 'charts' ? (
-                    /* Grafik Görünümü */
-                    <motion.figure variants={itemVariants} aria-label="Sonuç grafikleri">
-                        {overview && (
-                            <ResultsCharts
-                                overview={overview}
-                                priceData={priceQuery.data}
+                    ) : totalFiles === 0 || (!tableView && !overview?.cities.length) ? (
+                        <div className="flex flex-col items-center gap-2 border-2 border-ink px-5 py-16 text-center">
+                            <h3 className="text-2xl font-extrabold">Henüz Sonuç Yok</h3>
+                            <p className="text-ink-2">Yeni bir tarama başlatarak emlak verilerini toplamaya başlayın.</p>
+                        </div>
+                    ) : viewMode === 'map' ? (
+                        <figure className="m-0" aria-label="Sonuçlar haritası">
+                            <ResultsMap
+                                results={overview?.cities ?? []}
+                                platformFilter={platformFilter}
                                 categoryFilter={categoryFilter}
                                 listingTypeFilter={listingTypeFilter}
+                                subtypeFilter={subtypeFilter}
                             />
-                        )}
-                    </motion.figure>
-                ) : (
-                    /* Tablo Görünümü */
-                    <motion.section variants={itemVariants} className="space-y-4" aria-label="Tablo görünümü">
-                        {/* Şehir/İlçe Filtreleri */}
-                        <form className="flex flex-wrap gap-3 items-center" role="search" aria-label="Konum filtreleri" onSubmit={(e) => e.preventDefault()}>
-                            <span className="text-sm text-gray-400 flex items-center gap-2" id="location-filter-label">
-                                <MapPin className="w-4 h-4" aria-hidden="true" />
-                                Konum Filtresi:
-                            </span>
+                        </figure>
+                    ) : viewMode === 'charts' ? (
+                        <figure className="m-0" aria-label="Sonuç grafikleri">
+                            {overview && (
+                                <ResultsCharts
+                                    overview={overview}
+                                    priceData={priceQuery.data}
+                                    categoryFilter={categoryFilter}
+                                    listingTypeFilter={listingTypeFilter}
+                                />
+                            )}
+                        </figure>
+                    ) : (
+                        <section className="border-2 border-ink" aria-label="Tablo görünümü">
+                            <form
+                                className="m-0 flex flex-wrap items-start gap-3 border-b-2 border-ink px-5 py-4"
+                                role="search"
+                                aria-label="Konum filtreleri"
+                                onSubmit={(e) => e.preventDefault()}
+                            >
+                                <div className="relative flex-[1_1_260px]" ref={cityDropdownRef}>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setCityDropdownOpen(!cityDropdownOpen);
+                                            setDistrictDropdownOpen(false);
+                                            if (!cityDropdownOpen) setCitySearch('');
+                                        }}
+                                        className={dropdownTrigger(cityDropdownOpen)}
+                                    >
+                                        <span>
+                                            <span className="mr-2 text-xs font-bold uppercase tracking-[0.04em] text-ink-2">İl</span>
+                                            <b>
+                                                {cityFilter.length === 0 ? 'İl Seçin' :
+                                                 cityFilter.length === cities.length ? 'Tüm İller' :
+                                                 `${cityFilter.length} İl Seçili`}
+                                            </b>
+                                        </span>
+                                        <ChevronDown className={`h-3 w-3 shrink-0 ${cityDropdownOpen ? 'rotate-180' : ''}`} strokeWidth={3} aria-hidden="true" />
+                                    </button>
 
-                            {/* Şehir Dropdown'u */}
-                            <div className="relative" ref={cityDropdownRef}>
-                                <button
-                                    onClick={() => {
-                                        setCityDropdownOpen(!cityDropdownOpen);
-                                        setDistrictDropdownOpen(false);
-                                        if (!cityDropdownOpen) setCitySearch('');
-                                    }}
-                                    className="px-4 py-2 rounded-lg border border-slate-700 bg-slate-800/50 text-gray-300 hover:bg-slate-700/50 transition-colors flex items-center min-w-[160px]"
-                                >
-                                    <span className="flex-1 text-left">
-                                        {cityFilter.length === 0 ? 'İl Seçin' :
-                                         cityFilter.length === cities.length ? 'Tüm İller' :
-                                         `${cityFilter.length} İl Seçili`}
-                                    </span>
-                                    <svg className={`w-4 h-4 text-gray-400 transition-transform ml-2 flex-shrink-0 ${cityDropdownOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                                    </svg>
-                                </button>
+                                    {cityDropdownOpen && (
+                                        <div className={dropdownPopup}>
+                                            <input
+                                                type="text"
+                                                value={citySearch}
+                                                onChange={(e) => setCitySearch(e.target.value)}
+                                                placeholder="İl ara..."
+                                                className={dropdownSearch}
+                                                onClick={(e) => e.stopPropagation()}
+                                            />
 
-                                {cityDropdownOpen && (
-                                    <div className="absolute top-full left-0 mt-1 w-64 bg-slate-800 border border-slate-700 rounded-lg shadow-xl z-50 overflow-hidden">
-                                        {/* Arama Girişi */}
-                                        <div className="p-2 border-b border-slate-700">
-                                            <div className="relative">
-                                                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500" />
-                                                <input
-                                                    type="text"
-                                                    value={citySearch}
-                                                    onChange={(e) => setCitySearch(e.target.value)}
-                                                    placeholder="İl ara..."
-                                                    className="w-full pl-7 pr-2 py-1.5 text-sm bg-slate-900/50 border border-slate-600 rounded text-gray-300 placeholder-gray-500 focus:outline-none focus:border-slate-500"
-                                                    onClick={(e) => e.stopPropagation()}
-                                                />
+                                            <div className="max-h-64 overflow-y-auto">
+                                                <button
+                                                    type="button"
+                                                    onClick={toggleAllCitiesWithReset}
+                                                    className={`${dropdownRow} border-b border-rule bg-paper-2 text-[13px] font-bold`}
+                                                >
+                                                    {checkbox(cityFilter.length === cities.length)}
+                                                    Tümünü Seç
+                                                </button>
+
+                                                {cities.filter(city => city.toLowerCase().includes(citySearch.toLowerCase())).length > 0 ? (
+                                                    cities.filter(city => city.toLowerCase().includes(citySearch.toLowerCase())).map(city => (
+                                                        <button
+                                                            type="button"
+                                                            key={city}
+                                                            onClick={() => handleCityFilterChangeWithReset(city)}
+                                                            className={`${dropdownRow} ${cityFilter.includes(city) ? 'bg-highlight' : ''}`}
+                                                        >
+                                                            {checkbox(cityFilter.includes(city))}
+                                                            {city}
+                                                        </button>
+                                                    ))
+                                                ) : (
+                                                    <div className="px-3.5 py-3 text-center text-[15px] text-ink-2">Sonuç bulunamadı</div>
+                                                )}
                                             </div>
                                         </div>
+                                    )}
+                                </div>
 
-                                        <div className="max-h-64 overflow-y-auto">
-                                            {/* Tümünü Seç */}
-                                            <button
-                                                onClick={toggleAllCitiesWithReset}
-                                                className="w-full px-4 py-2 text-left text-sm hover:bg-slate-700 border-b border-slate-700 flex items-center gap-2"
-                                            >
-                                                <div className={`w-4 h-4 rounded border flex items-center justify-center ${
-                                                    cityFilter.length === cities.length ? 'bg-blue-500 border-blue-500' : 'border-gray-500'
-                                                }`}>
-                                                    {cityFilter.length === cities.length && (
-                                                        <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                                                        </svg>
-                                                    )}
-                                                </div>
-                                                <span className="text-white font-medium">Tümünü Seç</span>
-                                            </button>
-
-                                            {/* Şehir Listesi */}
-                                            {cities.filter(city => city.toLowerCase().includes(citySearch.toLowerCase())).length > 0 ? (
-                                                cities.filter(city => city.toLowerCase().includes(citySearch.toLowerCase())).map(city => (
-                                                    <button
-                                                        key={city}
-                                                        onClick={() => handleCityFilterChangeWithReset(city)}
-                                                        className="w-full px-4 py-2 text-left text-sm hover:bg-slate-700 flex items-center gap-2"
-                                                    >
-                                                        <div className={`w-4 h-4 rounded border flex items-center justify-center ${
-                                                            cityFilter.includes(city) ? 'bg-blue-500 border-blue-500' : 'border-gray-500'
-                                                        }`}>
-                                                            {cityFilter.includes(city) && (
-                                                                <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                                                                </svg>
-                                                            )}
-                                                        </div>
-                                                        <span className="text-gray-300">{city}</span>
-                                                    </button>
-                                                ))
-                                            ) : (
-                                                <div className="px-4 py-3 text-sm text-gray-500 text-center">
-                                                    Sonuç bulunamadı
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
+                                {cityFilter.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setCityFilter([]);
+                                            setDistrictFilter([]);
+                                            setCurrentPage(1);
+                                        }}
+                                        className={clearBtn}
+                                        aria-label="Şehir filtresini temizle"
+                                    >
+                                        Temizle
+                                    </button>
                                 )}
+
+                                <div className="relative flex-[1_1_260px]" ref={districtDropdownRef}>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (cityFilter.length > 0 && districts.length > 0) {
+                                                setDistrictDropdownOpen(!districtDropdownOpen);
+                                                setCityDropdownOpen(false);
+                                                if (!districtDropdownOpen) setDistrictSearch('');
+                                            }
+                                        }}
+                                        disabled={cityFilter.length === 0 || districts.length === 0}
+                                        className={dropdownTrigger(districtDropdownOpen)}
+                                    >
+                                        <span>
+                                            <span className="mr-2 text-xs font-bold uppercase tracking-[0.04em] text-ink-2">İlçe</span>
+                                            <b>
+                                                {cityFilter.length === 0 ? 'Önce İl Seçin' :
+                                                 districts.length === 0 ? 'İlçe Yok' :
+                                                 districtFilter.length === 0 ? 'İlçe Seçin' :
+                                                 districtFilter.length === districts.length ? 'Tüm İlçeler' :
+                                                 `${districtFilter.length} İlçe Seçili`}
+                                            </b>
+                                        </span>
+                                        <ChevronDown className={`h-3 w-3 shrink-0 ${districtDropdownOpen ? 'rotate-180' : ''}`} strokeWidth={3} aria-hidden="true" />
+                                    </button>
+
+                                    {districtDropdownOpen && districts.length > 0 && (
+                                        <div className={dropdownPopup}>
+                                            <input
+                                                type="text"
+                                                value={districtSearch}
+                                                onChange={(e) => setDistrictSearch(e.target.value)}
+                                                placeholder="İlçe ara..."
+                                                className={dropdownSearch}
+                                                onClick={(e) => e.stopPropagation()}
+                                            />
+
+                                            <div className="max-h-64 overflow-y-auto">
+                                                <button
+                                                    type="button"
+                                                    onClick={toggleAllDistrictsWithReset}
+                                                    className={`${dropdownRow} border-b border-rule bg-paper-2 text-[13px] font-bold`}
+                                                >
+                                                    {checkbox(districtFilter.length === districts.length)}
+                                                    Tümünü Seç
+                                                </button>
+
+                                                {districts.filter(district => district.toLowerCase().includes(districtSearch.toLowerCase())).length > 0 ? (
+                                                    districts.filter(district => district.toLowerCase().includes(districtSearch.toLowerCase())).map(district => (
+                                                        <button
+                                                            type="button"
+                                                            key={district}
+                                                            onClick={() => handleDistrictFilterChangeWithReset(district)}
+                                                            className={`${dropdownRow} ${districtFilter.includes(district) ? 'bg-highlight' : ''}`}
+                                                        >
+                                                            {checkbox(districtFilter.includes(district))}
+                                                            {district}
+                                                        </button>
+                                                    ))
+                                                ) : (
+                                                    <div className="px-3.5 py-3 text-center text-[15px] text-ink-2">Sonuç bulunamadı</div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {districtFilter.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setDistrictFilter([]);
+                                            setCurrentPage(1);
+                                        }}
+                                        className={clearBtn}
+                                        aria-label="İlçe filtresini temizle"
+                                    >
+                                        Temizle
+                                    </button>
+                                )}
+                            </form>
+
+                            <div className="overflow-x-auto">
+                                <table className="w-full border-collapse text-sm">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col" className={`${tableHead} text-left`}>Şehir</th>
+                                            <th scope="col" className={`${tableHead} text-left`}>İlçe</th>
+                                            <th scope="col" className={`${tableHead} text-left`}>Platform</th>
+                                            <th scope="col" className={`${tableHead} text-left`}>Kategori</th>
+                                            <th scope="col" className={`${tableHead} text-left`}>Alt Kategori</th>
+                                            <th scope="col" className={`${tableHead} text-left`}>Tür</th>
+                                            <th scope="col" className={`${tableHead} text-right`}>İlan</th>
+                                            <th scope="col" className={`${tableHead} text-left`}>Tarih</th>
+                                            <th scope="col" className={`${tableHead} text-right`}>İşlem</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {paginatedResults.length === 0 && (
+                                            <tr><td colSpan={9} className="py-8 text-center text-ink-2">Filtrelere uyan sonuç yok.</td></tr>
+                                        )}
+                                        {paginatedResults.map((result) => (
+                                            <tr key={result.id} className="border-b border-rule hover:bg-paper-2">
+                                                <td className="px-3.5 py-2.5 font-bold">{result.city || 'Bilinmiyor'}</td>
+                                                <td className="px-3.5 py-2.5">{result.district || <span className="text-ink-2">-</span>}</td>
+                                                <td className="px-3.5 py-2.5">
+                                                    <span className={`border-[1.5px] border-ink px-1.5 py-0.5 text-xs font-bold ${result.platform === 'Emlakjet' ? 'bg-ink text-white' : ''}`}>
+                                                        {result.platform}
+                                                    </span>
+                                                </td>
+                                                <td className="px-3.5 py-2.5">
+                                                    <span className="inline-flex items-center gap-2">
+                                                        <span
+                                                            aria-hidden="true"
+                                                            className="inline-block h-3.5 w-3.5 shrink-0 border-[1.5px] border-ink"
+                                                            style={{ background: colorOf(categoryKey(result.category)) }}
+                                                        />
+                                                        {result.category}
+                                                    </span>
+                                                </td>
+                                                <td className="px-3.5 py-2.5 text-ink-2">{result.subtype || '-'}</td>
+                                                <td className="px-3.5 py-2.5">{result.listing_type || '-'}</td>
+                                                <td className="px-3.5 py-2.5 text-right font-bold">{(result.count || 0).toLocaleString()}</td>
+                                                <td className="px-3.5 py-2.5 text-ink-2">{formatAppDateTime(result.date_iso || result.date)}</td>
+                                                <td className="px-3.5 py-2.5 text-right">
+                                                    <div className="inline-flex gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openPreview(result)}
+                                                            className={`${iconBtn} border-ink`}
+                                                            title="Önizle"
+                                                            aria-label="Önizle"
+                                                        >
+                                                            <Eye className="h-4 w-4" aria-hidden="true" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => downloadExcel(result)}
+                                                            className={`${iconBtn} border-ink`}
+                                                            title="Excel İndir"
+                                                            aria-label="Excel İndir"
+                                                        >
+                                                            <Download className="h-4 w-4" aria-hidden="true" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => deleteResult(result)}
+                                                            className={`${iconBtn} border-danger text-danger`}
+                                                            title="Sil"
+                                                            aria-label="Sil"
+                                                        >
+                                                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
                             </div>
 
-                            {cityFilter.length > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setCityFilter([]);
-                                        setDistrictFilter([]);
-                                        setCurrentPage(1);
-                                    }}
-                                    className="px-3 py-1.5 text-xs rounded-lg border border-red-500/30 text-red-300 bg-red-500/10 hover:bg-red-500/20 transition-colors"
-                                    aria-label="Şehir filtresini temizle"
-                                >
-                                    Temizle
-                                </button>
-                            )}
-
-                            {/* İlçe Dropdown'u */}
-                            <div className="relative" ref={districtDropdownRef}>
-                                <button
-                                    onClick={() => {
-                                        if (cityFilter.length > 0 && districts.length > 0) {
-                                            setDistrictDropdownOpen(!districtDropdownOpen);
-                                            setCityDropdownOpen(false);
-                                            if (!districtDropdownOpen) setDistrictSearch('');
-                                        }
-                                    }}
-                                    disabled={cityFilter.length === 0 || districts.length === 0}
-                                    className={`px-4 py-2 rounded-lg border border-slate-700 bg-slate-800/50 text-gray-300 transition-colors flex items-center min-w-[160px] ${
-                                        cityFilter.length === 0 || districts.length === 0 ? 'opacity-50 cursor-not-allowed' : 'hover:bg-slate-700/50'
-                                    }`}
-                                >
-                                    <span className="flex-1 text-left">
-                                        {cityFilter.length === 0 ? 'Önce İl Seçin' :
-                                         districts.length === 0 ? 'İlçe Yok' :
-                                         districtFilter.length === 0 ? 'İlçe Seçin' :
-                                         districtFilter.length === districts.length ? 'Tüm İlçeler' :
-                                         `${districtFilter.length} İlçe Seçili`}
-                                    </span>
-                                    <svg className={`w-4 h-4 text-gray-400 transition-transform ml-2 flex-shrink-0 ${districtDropdownOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                                    </svg>
-                                </button>
-
-                                {districtDropdownOpen && districts.length > 0 && (
-                                    <div className="absolute top-full left-0 mt-1 w-64 bg-slate-800 border border-slate-700 rounded-lg shadow-xl z-50 overflow-hidden">
-                                        {/* Arama Girişi */}
-                                        <div className="p-2 border-b border-slate-700">
-                                            <div className="relative">
-                                                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500" />
-                                                <input
-                                                    type="text"
-                                                    value={districtSearch}
-                                                    onChange={(e) => setDistrictSearch(e.target.value)}
-                                                    placeholder="İlçe ara..."
-                                                    className="w-full pl-7 pr-2 py-1.5 text-sm bg-slate-900/50 border border-slate-600 rounded text-gray-300 placeholder-gray-500 focus:outline-none focus:border-slate-500"
-                                                    onClick={(e) => e.stopPropagation()}
-                                                />
-                                            </div>
-                                        </div>
-
-                                        <div className="max-h-64 overflow-y-auto">
-                                            {/* Tümünü Seç */}
-                                            <button
-                                                onClick={toggleAllDistrictsWithReset}
-                                                className="w-full px-4 py-2 text-left text-sm hover:bg-slate-700 border-b border-slate-700 flex items-center gap-2"
-                                            >
-                                                <div className={`w-4 h-4 rounded border flex items-center justify-center ${
-                                                    districtFilter.length === districts.length ? 'bg-emerald-500 border-emerald-500' : 'border-gray-500'
-                                                }`}>
-                                                    {districtFilter.length === districts.length && (
-                                                        <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                                                        </svg>
-                                                    )}
-                                                </div>
-                                                <span className="text-white font-medium">Tümünü Seç</span>
+                            {totalPages > 1 && (
+                                <nav className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-ink px-3 py-3 sm:px-5" aria-label="Sayfa navigasyonu">
+                                    <p className="text-sm text-ink-2" aria-live="polite">
+                                        Toplam {filteredTotal} kayıttan {startIndex + 1}-{startIndex + paginatedResults.length} arası gösteriliyor
+                                    </p>
+                                    <ul className="m-0 flex flex-wrap list-none items-center p-0" role="list">
+                                        <li className={pageLi}>
+                                            <button type="button" onClick={() => setCurrentPage(1)} disabled={currentPage === 1} className={pageBtn} aria-label="İlk sayfa">
+                                                <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
                                             </button>
+                                        </li>
+                                        <li className={pageLi}>
+                                            <button type="button" onClick={() => setCurrentPage(Math.max(1, currentPage - 1))} disabled={currentPage === 1} className={pageBtn} aria-label="Önceki sayfa">
+                                                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                                            </button>
+                                        </li>
 
-                                            {/* İlçe Listesi */}
-                                            {districts.filter(district => district.toLowerCase().includes(districtSearch.toLowerCase())).length > 0 ? (
-                                                districts.filter(district => district.toLowerCase().includes(districtSearch.toLowerCase())).map(district => (
+                                        {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                                            let pageNum;
+                                            if (totalPages <= 5) {
+                                                pageNum = i + 1;
+                                            } else if (currentPage <= 3) {
+                                                pageNum = i + 1;
+                                            } else if (currentPage >= totalPages - 2) {
+                                                pageNum = totalPages - 4 + i;
+                                            } else {
+                                                pageNum = currentPage - 2 + i;
+                                            }
+                                            return (
+                                                <li key={pageNum} className={pageLi}>
                                                     <button
-                                                        key={district}
-                                                        onClick={() => handleDistrictFilterChangeWithReset(district)}
-                                                        className="w-full px-4 py-2 text-left text-sm hover:bg-slate-700 flex items-center gap-2"
+                                                        type="button"
+                                                        onClick={() => setCurrentPage(pageNum)}
+                                                        className={`${pageBtn} ${currentPage === pageNum ? 'bg-ink text-konut' : ''}`}
+                                                        aria-label={`Sayfa ${pageNum}`}
+                                                        aria-current={currentPage === pageNum ? 'page' : undefined}
                                                     >
-                                                        <div className={`w-4 h-4 rounded border flex items-center justify-center ${
-                                                            districtFilter.includes(district) ? 'bg-emerald-500 border-emerald-500' : 'border-gray-500'
-                                                        }`}>
-                                                            {districtFilter.includes(district) && (
-                                                                <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                                                                </svg>
-                                                            )}
-                                                        </div>
-                                                        <span className="text-gray-300">{district}</span>
+                                                        {pageNum}
                                                     </button>
-                                                ))
-                                            ) : (
-                                                <div className="px-4 py-3 text-sm text-gray-500 text-center">
-                                                    Sonuç bulunamadı
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
+                                                </li>
+                                            );
+                                        })}
 
-                            {districtFilter.length > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setDistrictFilter([]);
-                                        setCurrentPage(1);
-                                    }}
-                                    className="px-3 py-1.5 text-xs rounded-lg border border-red-500/30 text-red-300 bg-red-500/10 hover:bg-red-500/20 transition-colors"
-                                    aria-label="İlçe filtresini temizle"
-                                >
-                                    Temizle
-                                </button>
+                                        <li className={pageLi}>
+                                            <button type="button" onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))} disabled={currentPage === totalPages} className={pageBtn} aria-label="Sonraki sayfa">
+                                                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                                            </button>
+                                        </li>
+                                        <li className={pageLi}>
+                                            <button type="button" onClick={() => setCurrentPage(totalPages)} disabled={currentPage === totalPages} className={pageBtn} aria-label="Son sayfa">
+                                                <ChevronsRight className="h-4 w-4" aria-hidden="true" />
+                                            </button>
+                                        </li>
+                                    </ul>
+                                </nav>
                             )}
+                        </section>
+                    )}
+                </main>
 
-                        </form>
-
-                        {/* Tablo */}
-                        <div className="overflow-x-auto">
-                        <table className="w-full border-collapse">
-                            <thead>
-                                <tr className="border-b border-slate-700">
-                                    <th className="text-left py-4 px-4 text-gray-400 font-medium">Şehir</th>
-                                    <th className="text-left py-4 px-4 text-gray-400 font-medium">İlçe</th>
-                                    <th className="text-left py-4 px-4 text-gray-400 font-medium">Platform</th>
-                                    <th className="text-left py-4 px-4 text-gray-400 font-medium">Kategori</th>
-                                    <th className="text-left py-4 px-4 text-gray-400 font-medium">Alt Kategori</th>
-                                    <th className="text-left py-4 px-4 text-gray-400 font-medium">Tür</th>
-                                    <th className="text-right py-4 px-4 text-gray-400 font-medium">İlan</th>
-                                    <th className="text-left py-4 px-4 text-gray-400 font-medium">Tarih</th>
-                                    <th className="text-right py-4 px-4 text-gray-400 font-medium">İşlem</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {paginatedResults.length === 0 && (
-                                    <tr><td colSpan={9} className="py-8 text-center text-gray-400">Filtrelere uyan sonuç yok.</td></tr>
-                                )}
-                                {paginatedResults.map((result) => (
-                                    <tr key={result.id} className="border-b border-slate-800 hover:bg-slate-800/30 transition-colors">
-                                        <td className="py-3 px-4">
-                                            <div className="flex items-center gap-2">
-                                                <MapPin className="w-4 h-4 text-sky-400" />
-                                                <span className="text-white font-medium">{result.city || 'Bilinmiyor'}</span>
-                                            </div>
-                                        </td>
-                                        <td className="py-3 px-4">
-                                            {result.district ? (
-                                                <span className="text-gray-300 text-sm">{result.district}</span>
-                                            ) : (
-                                                <span className="text-gray-600 text-xs">-</span>
-                                            )}
-                                        </td>
-                                        <td className="py-3 px-4">
-                                            <span className={`px-2 py-0.5 rounded text-xs ${result.platform === 'Emlakjet' ? 'bg-purple-500/20 text-purple-300' : 'bg-blue-500/20 text-blue-300'
-                                                }`}>
-                                                {result.platform}
-                                            </span>
-                                        </td>
-                                        <td className="py-3 px-4">
-                                            <span className={`px-2 py-0.5 rounded text-xs ${result.category === 'Konut' ? 'bg-emerald-500/20 text-emerald-300' :
-                                                result.category === 'Arsa' ? 'bg-cyan-500/20 text-cyan-300' :
-                                                    'bg-purple-500/20 text-purple-300'
-                                                }`}>
-                                                {result.category}
-                                            </span>
-                                        </td>
-                                        <td className="py-3 px-4">
-                                            {result.subtype ? (
-                                                <span className="px-2 py-0.5 rounded text-xs bg-pink-500/20 text-pink-300">
-                                                    {result.subtype}
-                                                </span>
-                                            ) : (
-                                                <span className="text-gray-600 text-xs">-</span>
-                                            )}
-                                        </td>
-                                        <td className="py-3 px-4">
-                                            <span className={`px-2 py-0.5 rounded text-xs ${result.listing_type === 'Satılık' ? 'bg-amber-500/20 text-amber-300' : 'bg-orange-500/20 text-orange-300'}`}>
-                                                {result.listing_type || '-'}
-                                            </span>
-                                        </td>
-                                        <td className="py-3 px-4 text-right text-emerald-400 font-medium">{(result.count || 0).toLocaleString()}</td>
-                                        <td className="py-3 px-4 text-gray-500 text-sm">{formatAppDateTime(result.date_iso || result.date)}</td>
-                                        <td className="py-3 px-4 text-right">
-                                            <div className="flex justify-end gap-2">
-                                                <button
-                                                    onClick={() => openPreview(result)}
-                                                    className="p-2 rounded-lg hover:bg-slate-700 transition-colors"
-                                                    title="Önizle"
-                                                >
-                                                    <Eye className="w-4 h-4 text-gray-400" />
-                                                </button>
-                                                <button
-                                                    onClick={() => downloadExcel(result)}
-                                                    className="p-2 rounded-lg hover:bg-emerald-600/20 transition-colors"
-                                                    title="Excel İndir"
-                                                >
-                                                    <Download className="w-4 h-4 text-emerald-400" />
-                                                </button>
-                                                <button
-                                                    onClick={() => deleteResult(result)}
-                                                    className="p-2 rounded-lg hover:bg-red-600/20 transition-colors"
-                                                    title="Sil"
-                                                >
-                                                    <Trash2 className="w-4 h-4 text-red-400" />
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                        </div>
-
-                        {/* Sayfalama */}
-                        {totalPages > 1 && (
-                            <nav className="flex items-center justify-between mt-4 pt-4 border-t border-slate-700" aria-label="Sayfa navigasyonu">
-                                <p className="text-sm text-gray-400" aria-live="polite">
-                                    Toplam {filteredTotal} kayıttan {startIndex + 1}-{startIndex + paginatedResults.length} arası gösteriliyor
-                                </p>
-                                <ul className="flex items-center gap-2" role="list">
-                                    {/* İlk Sayfa */}
-                                    <li>
-                                        <button
-                                            onClick={() => setCurrentPage(1)}
-                                            disabled={currentPage === 1}
-                                            className={`p-2 rounded-lg transition-colors ${
-                                                currentPage === 1
-                                                    ? 'bg-slate-800/30 text-gray-600 cursor-not-allowed'
-                                                    : 'bg-slate-800 text-gray-300 hover:bg-slate-700'
-                                            }`}
-                                            aria-label="İlk sayfa"
-                                        >
-                                            <ChevronsLeft className="w-4 h-4" aria-hidden="true" />
-                                        </button>
-                                    </li>
-
-                                    {/* Önceki Sayfa */}
-                                    <li>
-                                        <button
-                                            onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-                                            disabled={currentPage === 1}
-                                            className={`p-2 rounded-lg transition-colors ${
-                                                currentPage === 1
-                                                    ? 'bg-slate-800/30 text-gray-600 cursor-not-allowed'
-                                                    : 'bg-slate-800 text-gray-300 hover:bg-slate-700'
-                                            }`}
-                                            aria-label="Önceki sayfa"
-                                        >
-                                            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-                                        </button>
-                                    </li>
-
-                                    {/* Sayfa Numaraları */}
-                                    {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                                        let pageNum;
-                                        if (totalPages <= 5) {
-                                            pageNum = i + 1;
-                                        } else if (currentPage <= 3) {
-                                            pageNum = i + 1;
-                                        } else if (currentPage >= totalPages - 2) {
-                                            pageNum = totalPages - 4 + i;
-                                        } else {
-                                            pageNum = currentPage - 2 + i;
-                                        }
-                                        return (
-                                            <li key={pageNum}>
-                                                <button
-                                                    onClick={() => setCurrentPage(pageNum)}
-                                                    className={`px-3 py-1.5 rounded-lg text-sm transition-colors min-w-[40px] ${
-                                                        currentPage === pageNum
-                                                            ? 'bg-blue-600 text-white'
-                                                            : 'bg-slate-800 text-gray-300 hover:bg-slate-700'
-                                                    }`}
-                                                    aria-label={`Sayfa ${pageNum}`}
-                                                    aria-current={currentPage === pageNum ? 'page' : undefined}
-                                                >
-                                                    {pageNum}
-                                                </button>
-                                            </li>
-                                        );
-                                    })}
-
-                                    {/* Sonraki Sayfa */}
-                                    <li>
-                                        <button
-                                            onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
-                                            disabled={currentPage === totalPages}
-                                            className={`p-2 rounded-lg transition-colors ${
-                                                currentPage === totalPages
-                                                    ? 'bg-slate-800/30 text-gray-600 cursor-not-allowed'
-                                                    : 'bg-slate-800 text-gray-300 hover:bg-slate-700'
-                                            }`}
-                                            aria-label="Sonraki sayfa"
-                                        >
-                                            <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                                        </button>
-                                    </li>
-
-                                    {/* Son Sayfa */}
-                                    <li>
-                                        <button
-                                            onClick={() => setCurrentPage(totalPages)}
-                                            disabled={currentPage === totalPages}
-                                            className={`p-2 rounded-lg transition-colors ${
-                                                currentPage === totalPages
-                                                    ? 'bg-slate-800/30 text-gray-600 cursor-not-allowed'
-                                                    : 'bg-slate-800 text-gray-300 hover:bg-slate-700'
-                                            }`}
-                                            aria-label="Son sayfa"
-                                        >
-                                            <ChevronsRight className="w-4 h-4" aria-hidden="true" />
-                                        </button>
-                                    </li>
-                                </ul>
-                            </nav>
-                        )}
-                    </motion.section>
-                )}
-            </motion.main>
-
-            {/* Temizleme Onay Modalı */}
-            <AnimatePresence>
+                {/* Temizleme Onay Modalı */}
                 {showClearConfirm && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+                    <div
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-ink/55 p-4"
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="clear-dialog-title"
                         aria-describedby="clear-dialog-description"
                     >
-                        <motion.article
-                            initial={{ scale: 0.9 }}
-                            animate={{ scale: 1 }}
-                            exit={{ scale: 0.9 }}
-                            className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-md w-full"
-                        >
-                            <header className="flex items-center gap-4 mb-4">
-                                <div className="w-12 h-12 rounded-full bg-red-500/20 flex items-center justify-center" aria-hidden="true">
-                                    <AlertTriangle className="w-6 h-6 text-red-500" />
-                                </div>
-                                <div>
-                                    <h2 id="clear-dialog-title" className="text-lg font-bold text-white">Sonuçları Temizle</h2>
-                                    <p className="text-sm text-gray-400">Bu işlem geri alınamaz!</p>
-                                </div>
+                        <article className="flex w-full max-w-md flex-col border-2 border-ink bg-white">
+                            <header className="border-b-2 border-ink px-5 py-4">
+                                <h2 id="clear-dialog-title" className="text-lg font-extrabold">Sonuçları Temizle</h2>
+                                <p className="text-sm font-bold text-danger">Bu işlem geri alınamaz!</p>
                             </header>
-                            <p id="clear-dialog-description" className="text-gray-300 mb-6">
+                            <p id="clear-dialog-description" className="px-5 py-5">
                                 Tüm tarama sonuçları ({totalFiles} dosya, {totalRecords} ilan) kalıcı olarak silinecek.
                             </p>
-                            <footer className="flex gap-3">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowClearConfirm(false)}
-                                    className="flex-1 py-3 px-4 rounded-xl bg-slate-800 text-gray-300 hover:bg-slate-700"
-                                >
+                            <footer className="flex gap-3 border-t-2 border-ink px-5 py-4">
+                                <button type="button" onClick={() => setShowClearConfirm(false)} className={`${actionBtn} flex-1 justify-center`}>
                                     İptal
                                 </button>
                                 <button
                                     type="button"
                                     onClick={clearResults}
                                     disabled={clearing}
-                                    className="flex-1 py-3 px-4 rounded-xl bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                                    className={`${actionBtn} flex-1 justify-center border-danger bg-danger text-white`}
                                 >
-                                    {clearing ? <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Trash2 className="w-4 h-4" aria-hidden="true" />}
+                                    {clearing ? <RefreshCw className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
                                     {clearing ? 'Siliniyor...' : 'Evet, Sil'}
                                 </button>
                             </footer>
-                        </motion.article>
-                    </motion.div>
+                        </article>
+                    </div>
                 )}
-            </AnimatePresence>
 
-            {/* Önizleme Modalı */}
-            <AnimatePresence>
+                {/* Önizleme Modalı */}
                 {previewFile && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 cursor-pointer"
-                        onClick={() => { setPreviewFile(null); setPreviewResult(null); }}
+                    <div
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-ink/55 p-4"
+                        onClick={closePreview}
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="preview-dialog-title"
                     >
-                        <motion.article
-                            initial={{ scale: 0.9, y: 20 }}
-                            animate={{ scale: 1, y: 0 }}
-                            exit={{ scale: 0.9, y: 20 }}
-                            className="bg-slate-900 border border-slate-700 rounded-2xl max-w-5xl w-full max-h-[80vh] overflow-hidden flex flex-col"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            {/* Modal Başlığı */}
-                            <header className="flex items-center justify-between p-4 border-b border-slate-700">
-                                <div>
-                                    <h2 id="preview-dialog-title" className="text-lg font-bold text-white">Veri Önizleme</h2>
-                                    <p className="text-sm text-gray-400">
+                        <article className="flex max-h-[80vh] w-full max-w-5xl flex-col overflow-hidden border-2 border-ink bg-white" onClick={(e) => e.stopPropagation()}>
+                            <header className="flex items-stretch justify-between border-b-2 border-ink">
+                                <div className="px-5 py-4">
+                                    <h2 id="preview-dialog-title" className="text-lg font-extrabold">Veri Önizleme</h2>
+                                    <p className="text-sm text-ink-2">
                                         {previewResult ? `${previewResult.city || ''} - ${previewResult.platform} - ${previewResult.category}` : previewFile}
                                     </p>
                                 </div>
                                 <button
-                                    onClick={() => { setPreviewFile(null); setPreviewResult(null); }}
-                                    className="p-2 rounded-lg hover:bg-slate-800 transition-colors"
+                                    type="button"
+                                    onClick={closePreview}
+                                    className={`flex w-14 items-center justify-center border-l-2 border-ink ${focusRing}`}
                                     aria-label="Önizlemeyi kapat"
                                 >
-                                    <X className="w-5 h-5 text-gray-400" aria-hidden="true" />
+                                    <X className="h-5 w-5" aria-hidden="true" />
                                 </button>
                             </header>
 
-                            {/* Modal İçeriği */}
                             <section className="flex-1 overflow-auto p-4" aria-label="Önizleme içeriği">
                                 {previewLoading ? (
                                     <div className="flex items-center justify-center py-12" role="status" aria-live="polite">
-                                        <div className="w-8 h-8 border-4 border-blue-500/30 border-t-blue-500 rounded-full animate-spin" aria-hidden="true"></div>
-                                        <span className="sr-only">Yükleniyor...</span>
+                                        <span className="font-bold">Yükleniyor...</span>
                                     </div>
                                 ) : previewData !== null && previewData.data.length > 0 ? (
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-sm" aria-label="Önizleme verileri">
                                             <thead>
-                                                <tr className="border-b border-slate-700">
+                                                <tr>
                                                     {Object.keys(previewData.data[0]).slice(0, 8).map((key) => (
-                                                        <th key={key} scope="col" className="text-left py-2 px-3 text-gray-400 font-medium whitespace-nowrap">
+                                                        <th key={key} scope="col" className={`${tableHead} whitespace-nowrap text-left`}>
                                                             {key}
                                                         </th>
                                                     ))}
                                                 </tr>
                                             </thead>
                                             <tbody>
-                                                 {previewData.data.map((row, idx) => (
-                                                     <tr key={idx} className="border-b border-slate-800">
-                                                         {Object.values(row).slice(0, 8).map((val, cidx) => (
-                                                            <td key={cidx} className="py-2 px-3 text-gray-300 max-w-[200px] truncate">
+                                                {previewData.data.map((row, idx) => (
+                                                    <tr key={idx} className="border-b border-rule">
+                                                        {Object.values(row).slice(0, 8).map((val, cidx) => (
+                                                            <td key={cidx} className="max-w-[200px] truncate px-3.5 py-2">
                                                                 {String(val || '-')}
                                                             </td>
                                                         ))}
@@ -1135,39 +938,32 @@ export default function ResultsPage() {
                                                 ))}
                                             </tbody>
                                         </table>
-                                        <p className="text-center text-gray-500 text-sm mt-4" aria-live="polite">
+                                        <p className="mt-4 text-center text-sm text-ink-2" aria-live="polite">
                                             {previewData.showing} / {previewData.total} kayıt gösteriliyor
                                         </p>
                                     </div>
                                 ) : (
-                                    <p className="text-center text-gray-400 py-12">Veri bulunamadı</p>
+                                    <p className="py-12 text-center text-ink-2">Veri bulunamadı</p>
                                 )}
                             </section>
 
-                            {/* Modal Alt Bilgisi */}
-                            <footer className="p-4 border-t border-slate-700 flex justify-end gap-3">
-                                <button
-                                    onClick={() => {
-                                        setPreviewFile(null);
-                                        setPreviewResult(null);
-                                    }}
-                                    className="px-4 py-2 rounded-lg bg-slate-800 text-gray-300 hover:bg-slate-700"
-                                >
+                            <footer className="flex justify-end gap-3 border-t-2 border-ink px-5 py-4">
+                                <button type="button" onClick={closePreview} className={actionBtn}>
                                     Kapat
                                 </button>
                                 <button
+                                    type="button"
                                     onClick={() => previewResult && downloadExcel(previewResult)}
-                                    className="px-4 py-2 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 flex items-center gap-2"
+                                    className={`${actionBtn} bg-konut`}
                                 >
-                                    <Download className="w-4 h-4" aria-hidden="true" />
+                                    <Download className="h-4 w-4" aria-hidden="true" />
                                     Tümünü İndir
                                 </button>
                             </footer>
-                        </motion.article>
-                    </motion.div>
+                        </article>
+                    </div>
                 )}
-            </AnimatePresence>
-            </motion.section>
+            </section>
         </div>
     );
 }

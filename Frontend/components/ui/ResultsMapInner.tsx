@@ -1,12 +1,8 @@
 'use client';
 
 import React, { startTransition, useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { MapPin } from 'lucide-react';
 import type { ResultsOverview } from '@/types';
 import { geoMercator, geoPath } from 'd3-geo';
-import SpotlightCard from '@/components/ui/SpotlightCard';
-import { GlassCard } from '@/components/ui/GlassCard';
-import { motion } from 'motion/react';
 import CityCompassPanel, { type CityAnalyticsData } from '@/components/ui/CityCompassPanel';
 
 // GeoJSON adresi
@@ -62,10 +58,10 @@ const CITY_NAME_MAP: Record<string, string> = {
 
 // İlan sayısına göre renk belirleme
 const getColorByCount = (count: number): string => {
-    if (count >= 1000) return '#059669';
-    if (count >= 50) return '#10b981';
-    if (count >= 1) return '#6ee7b7';
-    return '#334155';
+    if (count >= 1000) return 'var(--color-konut-deep)';
+    if (count >= 50) return 'var(--color-konut)';
+    if (count >= 1) return 'var(--color-highlight)';
+    return '#FFFFFF';
 };
 
 interface GeoFeature {
@@ -283,72 +279,79 @@ export default function ResultsMapInner({
         setSelectedCityName(null);
     }, []);
 
+    const hoveredCount = hoveredCity ? cityDataMap.get(normalizeCity(hoveredCity))?.count || 0 : 0;
+
     return (
-        <div ref={containerRef} className="flex flex-col gap-6" onMouseMove={handleMouseMove}>
-            <SpotlightCard className="p-4 md:p-8">
-                <svg viewBox={`0 0 ${width} ${height}`} className="w-full max-w-5xl mx-auto">
-                    {provincePaths.map(({ dataName, normalizedName, d }, i) => {
-                        const result = cityDataMap.get(normalizedName);
-                        const fillColor = result ? getColorByCount(result.count || 0) : '#334155';
+        <div ref={containerRef} className="font-imar tabular-nums text-ink" onMouseMove={handleMouseMove}>
+            <section className="border-2 border-ink bg-white">
+                <div className="flex flex-wrap items-baseline gap-x-3 border-b-2 border-ink px-4 py-3 md:px-6">
+                    <h2 className="text-lg font-extrabold">İl dağılımı</h2>
+                    <span className="text-sm text-ink-2">· toplam ilan sayısına göre</span>
+                </div>
+                <div className="p-4 md:p-6">
+                    <svg viewBox={`0 0 ${width} ${height}`} className="mx-auto w-full max-w-5xl">
+                        {provincePaths.map(({ dataName, normalizedName, d }, i) => {
+                            const result = cityDataMap.get(normalizedName);
+                            const fillColor = !result
+                                ? '#FFFFFF'
+                                : hoveredCity === dataName
+                                  ? 'var(--color-ink)'
+                                  : getColorByCount(result.count || 0);
 
-                        return (
-                            <motion.path
-                                key={i}
-                                d={d}
-                                fill={fillColor}
-                                stroke="#1e293b"
-                                strokeWidth="0.5"
-                                className={`${result ? 'cursor-pointer' : 'cursor-not-allowed'} transition-opacity`}
-                                initial={{ opacity: 0.85 }}
-                                whileHover={{ opacity: 0.65, scale: 1.015 }}
-                                transition={{ duration: 0.15 }}
-                                onClick={() => handleCityClick(dataName)}
-                                onMouseEnter={() => {
-                                    const count = result?.count || 0;
-                                    setHoveredCity(`${dataName}${count > 0 ? ` (${count.toLocaleString('tr-TR')} ilan)` : ''}`);
-                                }}
-                                onMouseLeave={() => setHoveredCity(null)}
-                            />
-                        );
-                    })}
-                </svg>
-            </SpotlightCard>
-
-            {hoveredCity && (
-                <motion.div
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.9 }}
-                    className="fixed pointer-events-none z-50 px-4 py-2 bg-slate-900/95 text-white text-sm rounded-xl shadow-2xl border border-slate-600/50 backdrop-blur-sm"
-                    style={{ left: 'var(--tooltip-x, 15px)', top: 'var(--tooltip-y, 15px)' }}
-                >
-                    <div className="flex items-center gap-2">
-                        <MapPin className="w-4 h-4 text-emerald-400" />
-                        {hoveredCity}
-                    </div>
-                </motion.div>
-            )}
-
-            <GlassCard variant="default" className="p-4">
-                <div className="flex justify-center gap-6 md:gap-8 text-sm text-gray-400 flex-wrap">
-                    <div className="flex items-center gap-2">
-                        <div className="w-4 h-4 rounded" style={{ backgroundColor: '#334155' }}></div>
-                        <span>Veri Yok</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <div className="w-4 h-4 rounded" style={{ backgroundColor: '#6ee7b7' }}></div>
-                        <span>1-49 İlan</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <div className="w-4 h-4 rounded" style={{ backgroundColor: '#10b981' }}></div>
-                        <span>50-999 İlan</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <div className="w-4 h-4 rounded" style={{ backgroundColor: '#059669' }}></div>
-                        <span>1000+ İlan</span>
+                            return (
+                                <path
+                                    key={i}
+                                    d={d}
+                                    fill={fillColor}
+                                    stroke="var(--color-ink)"
+                                    strokeWidth={0.6}
+                                    vectorEffect="non-scaling-stroke"
+                                    className={result ? 'cursor-pointer' : 'cursor-not-allowed'}
+                                    onClick={() => handleCityClick(dataName)}
+                                    onMouseEnter={() => setHoveredCity(dataName)}
+                                    onMouseLeave={() => setHoveredCity(null)}
+                                />
+                            );
+                        })}
+                    </svg>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-rule px-4 py-3 text-sm md:px-6">
+                    <p className="text-ink-2">
+                        Veri olmayan iller seçilemez. İl detayı için haritada bir ile tıklayın.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        {[
+                            ['#FFFFFF', 'Veri yok'],
+                            ['var(--color-highlight)', '1–49'],
+                            ['var(--color-konut)', '50–999'],
+                            ['var(--color-konut-deep)', '1000+'],
+                        ].map(([color, label]) => (
+                            <span key={label} className="inline-flex items-center gap-1.5">
+                                <span
+                                    aria-hidden="true"
+                                    className="inline-block size-3.5 shrink-0 border-[1.5px] border-ink"
+                                    style={{ backgroundColor: color }}
+                                />
+                                {label}
+                            </span>
+                        ))}
                     </div>
                 </div>
-            </GlassCard>
+            </section>
+
+            {hoveredCity && (
+                <div
+                    className="pointer-events-none fixed z-50 bg-ink px-3 py-2 text-sm"
+                    style={{ left: 'var(--tooltip-x, 15px)', top: 'var(--tooltip-y, 15px)' }}
+                >
+                    <div className="font-bold text-white">{hoveredCity}</div>
+                    <div className="text-konut">
+                        {hoveredCount > 0
+                            ? `${hoveredCount.toLocaleString('tr-TR')} ilan · tıkla: il detayı`
+                            : 'Veri yok'}
+                    </div>
+                </div>
+            )}
 
             {selectedCityName && (
                 <CityCompassPanel

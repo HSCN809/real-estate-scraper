@@ -2,16 +2,16 @@
 
 import dynamic from 'next/dynamic';
 import { Suspense } from 'react';
-import { Map, Loader2 } from 'lucide-react';
 import type { ResultsOverview } from '@/types';
 
 // Loading component
 function MapLoadingSkeleton() {
     return (
-        <div className="flex flex-col items-center justify-center py-20 text-gray-400">
-            <Loader2 className="w-12 h-12 animate-spin text-blue-400 mb-4" />
-            <Map className="w-16 h-16 opacity-50 mb-2" />
-            <p className="text-sm">Harita yükleniyor...</p>
+        <div
+            role="status"
+            className="border-2 border-ink bg-white py-20 text-center font-imar text-sm text-ink-2"
+        >
+            Harita yükleniyor...
         </div>
     );
 }

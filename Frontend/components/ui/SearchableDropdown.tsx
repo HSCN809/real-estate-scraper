@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { Search } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 
 interface SearchableDropdownProps {
     id: string;
@@ -21,12 +21,10 @@ export function SearchableDropdown({
     onChange,
     options,
     placeholder = 'Tümü',
-    icon,
-    focusRingColor = 'focus:ring-blue-500',
 }: SearchableDropdownProps) {
     const [isOpen, setIsOpen] = useState(false);
     const [search, setSearch] = useState('');
-    const dropdownRef = useRef<HTMLDivElement>(null);
+    const dropdownRef = useRef<HTMLFieldSetElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
     const filteredOptions = options.filter((opt) =>
@@ -58,81 +56,56 @@ export function SearchableDropdown({
     };
 
     const displayValue = value === 'all' ? placeholder : value;
+    const optionClass = (selected: boolean) =>
+        `w-full px-4 py-2 text-left text-[15px] hover:bg-paper-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink ${selected ? 'bg-highlight font-bold' : ''}`;
 
     return (
-        <fieldset className="flex flex-col gap-1.5">
-            <label
-                htmlFor={id}
-                className="text-xs font-medium text-gray-500 uppercase tracking-wider flex items-center gap-1.5"
-            >
-                {icon}
+        <fieldset
+            ref={dropdownRef}
+            className={`relative min-w-0 flex flex-col gap-0.5 px-4 py-2.5 ${value === 'all' ? 'bg-white' : 'bg-highlight'}`}
+        >
+            <label htmlFor={id} className="text-xs font-bold uppercase tracking-[0.04em] text-ink-2">
                 {label}
             </label>
 
-            <div className="relative" ref={dropdownRef}>
-                    <button
-                        type="button"
-                        id={id}
-                        onClick={() => setIsOpen(!isOpen)}
-                        className={`px-3 py-1.5 text-sm rounded-lg border border-slate-700 bg-slate-800/50 text-gray-300 hover:text-gray-200 appearance-none cursor-pointer min-w-[140px] text-left flex items-center transition-all ${isOpen ? focusRingColor + ' ring-2 border-transparent' : ''}`}
-                    >
-                        <span className={`flex-1 ${value === 'all' ? 'text-gray-400' : ''}`}>{displayValue}</span>
-                        <svg
-                            className={`w-4 h-4 text-gray-400 transition-transform ml-2 flex-shrink-0 ${isOpen ? 'rotate-180' : ''}`}
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                        >
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                        </svg>
-                    </button>
+            <button
+                type="button"
+                id={id}
+                onClick={() => setIsOpen(!isOpen)}
+                className="flex w-full items-center justify-between gap-2 text-left text-base font-bold text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+            >
+                <span>{displayValue}</span>
+                <ChevronDown className={`h-3 w-3 shrink-0 ${isOpen ? 'rotate-180' : ''}`} strokeWidth={3} aria-hidden="true" />
+            </button>
 
-                    {isOpen && (
-                        <div className="absolute top-full left-0 w-full min-w-[140px] bg-slate-800 border border-slate-700 rounded-lg shadow-xl z-50 overflow-hidden">
-                            <div className="p-2 border-b border-slate-700">
-                                <div className="relative">
-                                    <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500" />
-                                    <input
-                                        ref={inputRef}
-                                        type="text"
-                                        value={search}
-                                        onChange={(e) => setSearch(e.target.value)}
-                                        placeholder="Ara..."
-                                        className="w-full pl-7 pr-2 py-1.5 text-sm bg-slate-900/50 border border-slate-600 rounded text-gray-300 placeholder-gray-500 focus:outline-none focus:border-slate-500"
-                                    />
-                                </div>
-                            </div>
+            {isOpen && (
+                <div className="absolute left-0 right-0 top-full z-50 border-2 border-ink bg-white">
+                    <input
+                        ref={inputRef}
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Ara..."
+                        className="w-full border-b border-rule px-4 py-2.5 text-[15px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink"
+                    />
 
-                            <div className="max-h-48 overflow-y-auto">
-                                <button
-                                    type="button"
-                                    onClick={() => handleSelect('all')}
-                                    className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-700 transition-colors ${value === 'all' ? 'bg-slate-700/50 text-white' : 'text-gray-300'}`}
-                                >
-                                    {placeholder}
+                    <div className="max-h-48 overflow-y-auto">
+                        <button type="button" onClick={() => handleSelect('all')} className={optionClass(value === 'all')}>
+                            {placeholder}
+                        </button>
+
+                        {filteredOptions.length > 0 ? (
+                            filteredOptions.map((opt) => (
+                                <button type="button" key={opt} onClick={() => handleSelect(opt)} className={optionClass(value === opt)}>
+                                    {opt}
                                 </button>
-
-                                {filteredOptions.length > 0 ? (
-                                    filteredOptions.map((opt) => (
-                                        <button
-                                            type="button"
-                                            key={opt}
-                                            onClick={() => handleSelect(opt)}
-                                            className={`w-full px-3 py-2 text-left text-sm hover:bg-slate-700 transition-colors ${value === opt ? 'bg-slate-700/50 text-white' : 'text-gray-300'}`}
-                                        >
-                                            {opt}
-                                        </button>
-                                    ))
-                                ) : (
-                                    <div className="px-3 py-2 text-sm text-gray-500 text-center">
-                                        Sonuç bulunamadı
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    )}
-            </div>
+                            ))
+                        ) : (
+                            <div className="px-4 py-2 text-center text-[15px] text-ink-2">Sonuç bulunamadı</div>
+                        )}
+                    </div>
+                </div>
+            )}
         </fieldset>
     );
 }
-
