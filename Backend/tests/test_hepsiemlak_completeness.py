@@ -67,8 +67,8 @@ def test_should_retry_empty_page():
 def test_district_url_candidates():
     kwargs = {"listing_type": "kiralik", "subtype_path": "/kiralik/daire"}
     assert build_district_url_candidates("İzmir", "Kemalpaşa", **kwargs) == [
-        "https://www.hepsiemlak.com/izmir-kemalpasa-kiralik/daire",
         "https://www.hepsiemlak.com/kemalpasa-kiralik/daire",
+        "https://www.hepsiemlak.com/izmir-kemalpasa-kiralik/daire",
     ]
     assert build_district_url_candidates("İstanbul", "Kadıköy", **kwargs) == [
         "https://www.hepsiemlak.com/kadikoy-kiralik/daire"
@@ -86,6 +86,7 @@ def test_page_matches_city():
     )
     assert page_matches_city(html, "İzmir")
     assert not page_matches_city(html, "Artvin")
+    assert not page_matches_city(html.replace("İzmir", "Ayvansaray"), "Van")
     assert not page_matches_city("<html><body></body></html>", "İzmir")
 
 

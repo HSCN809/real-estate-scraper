@@ -107,8 +107,9 @@ def build_district_url_candidates(
         district_slug in get_ambiguous_district_slugs()
         and not district_slug.startswith(f"{city_slug}-")
     ):
-        # Önek bazı ilçelerde 404 verir (izmir-kemalpasa); yalın slug yedek aday.
-        location_slugs.insert(0, f"{city_slug}-{district_slug}")
+        # Yalın slug önce denenir: başka ili açarsa breadcrumb reddeder ve hızlı geçilir;
+        # önekli form bazen 404 verip 60 sn bekletir (izmir-kemalpasa).
+        location_slugs.append(f"{city_slug}-{district_slug}")
     suffix = category_or_subtype_slug(
         listing_type, category, subtype_path, categories
     )
@@ -127,9 +128,10 @@ def build_district_url(
     subtype_path: str | None = None,
     categories: dict | None = None,
 ) -> str:
+    # Belirsiz ilçelerde önekli (benzersiz) form son adaydır.
     return build_district_url_candidates(
         city_name, district_name, listing_type, category, subtype_path, categories
-    )[0]
+    )[-1]
 
 
 def page_matches_city(source, city: str) -> bool:
@@ -138,7 +140,8 @@ def page_matches_city(source, city: str) -> bool:
     if not crumbs:
         return False
     text = " ".join(crumbs[0].get_all_text(" ", strip=True).split())
-    return normalize_location_slug(city) in normalize_location_slug(text)
+    # Kelime bazlı eşleşme: "van" gibi kısa il adları başka kelimelerin içinde eşleşmesin.
+    return normalize_location_slug(city) in normalize_location_slug(text).split("-")
 
 
 def build_page_url(base_url: str, page_num: int) -> str:
