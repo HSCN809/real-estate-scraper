@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Search, FileText, Settings, User, LogOut, ChevronDown, Loader2, Map, List, BarChart3, CheckCircle2, XCircle, Ban } from 'lucide-react';
+import { Home, Settings, User, LogOut, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useScraping } from '@/contexts/ScrapingContext';
@@ -10,15 +10,15 @@ import { useState, useRef, useEffect, memo } from 'react';
 
 // Ana navigasyon öğeleri
 const navItems = [
-    { href: '/', label: 'Dashboard', icon: Home },
-    { href: '/scraper', label: 'Scraper', icon: Search },
+    { href: '/', label: 'Dashboard' },
+    { href: '/scraper', label: 'Scraper' },
 ];
 
 // Sonuçlar alt menü öğeleri
 const resultsSubItems = [
-    { href: '/results?view=map', label: 'Harita', icon: Map },
-    { href: '/results?view=table', label: 'Tablo', icon: List },
-    { href: '/results?view=charts', label: 'Grafikler', icon: BarChart3 },
+    { href: '/results?view=map', label: 'Harita' },
+    { href: '/results?view=table', label: 'Tablo' },
+    { href: '/results?view=charts', label: 'Grafikler' },
 ];
 
 // Dropdown menü öğeleri
@@ -26,6 +26,8 @@ const dropdownMenuItems = [
     { href: '/profile', label: 'Profil', icon: User },
     { href: '/settings', label: 'Ayarlar', icon: Settings },
 ];
+
+const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink';
 
 function Header() {
     const pathname = usePathname();
@@ -60,239 +62,181 @@ function Header() {
     const isDropdownItemActive = dropdownMenuItems.some(item => pathname === item.href);
 
     return (
-        <header className="fixed top-0 left-0 right-0 h-16 z-50 border-b border-white/10 backdrop-blur-xl bg-black/80">
-            <div className="h-full max-w-7xl mx-auto px-6 flex items-center">
-                {/* Logo */}
-                <Link href="/" className="flex items-center gap-3 mr-12">
-                    <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center flex-shrink-0 shadow-lg shadow-sky-500/25">
-                        <Home className="w-5 h-5 text-white" />
-                    </div>
-                    <span className="text-xl font-bold bg-gradient-to-r from-slate-100 to-slate-300 bg-clip-text text-transparent whitespace-nowrap">
-                        Emlak Scraper
-                    </span>
-                </Link>
+        <header className="fixed top-0 left-0 right-0 h-16 z-50 flex items-stretch pl-10 bg-konut border-b-2 border-ink font-imar text-ink tabular-nums">
+            {/* Logo */}
+            <Link href="/" className={cn('flex items-center gap-2.5 pr-8', focusRing)}>
+                <span className="w-[30px] h-[30px] bg-ink flex items-center justify-center flex-shrink-0">
+                    <Home className="w-[18px] h-[18px] text-konut" strokeWidth={2.2} />
+                </span>
+                <span className="text-xl font-extrabold tracking-tight whitespace-nowrap">Emlak Scraper</span>
+            </Link>
 
-                {/* Navigasyon */}
-                <nav className="flex items-center gap-1 flex-1">
-                    {navItems.map((item) => {
-                        const isActive = pathname === item.href;
-                        const Icon = item.icon;
+            {/* Navigasyon */}
+            <nav aria-label="Ana menü" className="flex flex-1">
+                {navItems.map((item) => {
+                    const isActive = pathname === item.href;
 
-                        return (
-                            <Link
-                                key={item.href}
-                                href={item.href}
-                                className={cn(
-                                    'flex items-center gap-2 px-4 py-2.5 rounded-lg transition-all duration-200 group',
-                                    isActive
-                                        ? 'bg-sky-500/15 text-sky-400'
-                                        : 'text-gray-400 hover:text-white hover:bg-white/10'
-                                )}
-                            >
-                                <Icon className={cn(
-                                    'w-[18px] h-[18px] flex-shrink-0 transition-colors',
-                                    isActive ? 'text-sky-400' : 'text-gray-500 group-hover:text-gray-300'
-                                )} />
-                                <span className={cn(
-                                    'text-sm font-medium whitespace-nowrap',
-                                    isActive ? 'text-white' : ''
-                                )}>
-                                    {item.label}
-                                </span>
-                            </Link>
-                        );
-                    })}
-
-                    {/* Sonuçlar Dropdown */}
-                    {/* Fareyle üzerine gelince açılır; tıklama dokunmatik ve klavye için kalır. Liste butona bitişik ve aynı genişlikte. */}
-                    <div
-                        className="relative"
-                        ref={resultsRef}
-                        onMouseEnter={() => setIsResultsOpen(true)}
-                        onMouseLeave={() => setIsResultsOpen(false)}
-                    >
-                        <button
-                            onClick={() => setIsResultsOpen(!isResultsOpen)}
-                            aria-haspopup="menu"
-                            aria-expanded={isResultsOpen}
+                    return (
+                        <Link
+                            key={item.href}
+                            href={item.href}
+                            aria-current={isActive ? 'page' : undefined}
                             className={cn(
-                                'flex items-center gap-2 px-4 py-2.5 rounded-lg transition-all duration-200 group',
-                                isResultsOpen && 'rounded-b-none',
-                                isResultsActive
-                                    ? 'bg-sky-500/15 text-sky-400'
-                                    : 'text-gray-400 hover:text-white hover:bg-white/10'
+                                'flex items-center px-[18px] font-medium whitespace-nowrap',
+                                focusRing,
+                                isActive ? 'bg-ink text-konut' : 'hover:bg-ink/10'
                             )}
                         >
-                            <FileText className={cn(
-                                'w-[18px] h-[18px] flex-shrink-0 transition-colors',
-                                isResultsActive ? 'text-sky-400' : 'text-gray-500 group-hover:text-gray-300'
-                            )} />
-                            <span className={cn(
-                                'text-sm font-medium whitespace-nowrap',
-                                isResultsActive ? 'text-white' : ''
-                            )}>
-                                Sonuçlar
-                            </span>
-                            <ChevronDown className={cn(
-                                'w-3.5 h-3.5 transition-transform duration-200',
-                                isResultsOpen && 'rotate-180',
-                                isResultsActive ? 'text-sky-400' : 'text-gray-500'
-                            )} />
-                        </button>
+                            {item.label}
+                        </Link>
+                    );
+                })}
 
-                        {isResultsOpen && (
-                            <div className="absolute left-0 top-full w-full rounded-b-xl border border-white/10 backdrop-blur-xl bg-black/95 shadow-2xl shadow-black/50 overflow-hidden p-1.5">
-                                {resultsSubItems.map((sub) => {
-                                    const SubIcon = sub.icon;
-                                    return (
-                                        <Link
-                                            key={sub.href}
-                                            href={sub.href}
-                                            onClick={() => setIsResultsOpen(false)}
-                                            className="flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-gray-300 hover:text-white hover:bg-white/10"
-                                        >
-                                            <SubIcon className="w-4 h-4 text-gray-500" />
-                                            <span className="text-sm font-medium">{sub.label}</span>
-                                        </Link>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </div>
-                </nav>
-
-                {/* Mini İlerleme Göstergesi */}
-                {showMiniIndicator && activeTask && (
+                {/* Sonuçlar Dropdown */}
+                {/* Fareyle üzerine gelince açılır; tıklama dokunmatik ve klavye için kalır. Liste butona bitişik ve aynı genişlikte. */}
+                <div
+                    className="relative flex"
+                    ref={resultsRef}
+                    onMouseEnter={() => setIsResultsOpen(true)}
+                    onMouseLeave={() => setIsResultsOpen(false)}
+                >
                     <button
-                        type="button"
-                        onClick={showPanel}
+                        onClick={() => setIsResultsOpen(!isResultsOpen)}
+                        aria-haspopup="menu"
+                        aria-expanded={isResultsOpen}
                         className={cn(
-                            'flex items-center gap-2 px-3 py-1.5 mr-3 rounded-lg border transition-all text-sm font-medium',
-                            miniFailed && 'bg-red-500/20 border-red-500/30 text-red-300 hover:bg-red-500/30',
-                            miniCancelled && 'bg-amber-500/20 border-amber-500/30 text-amber-300 hover:bg-amber-500/30',
-                            miniFinished && !miniFailed && !miniCancelled && 'bg-green-500/20 border-green-500/30 text-green-300 hover:bg-green-500/30',
-                            !miniFinished && 'bg-blue-500/20 border-blue-500/30 text-blue-400 hover:bg-blue-500/30',
+                            'flex items-center gap-1.5 px-[18px] font-medium border-x-2',
+                            focusRing,
+                            isResultsOpen
+                                ? 'bg-white border-ink'
+                                : cn('border-transparent', isResultsActive ? 'bg-ink text-konut' : 'hover:bg-ink/10')
                         )}
-                        aria-label="Tarama panelini aç"
-                        title="Tıkla, tarama panelini aç"
                     >
-                        {miniFailed ? (
-                            <XCircle className="w-4 h-4" />
-                        ) : miniCancelled ? (
-                            <Ban className="w-4 h-4" />
-                        ) : miniFinished ? (
-                            <CheckCircle2 className="w-4 h-4" />
-                        ) : (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                        )}
-                        <span className="hidden sm:inline">
-                            %{Math.round(activeTask.status?.progress || 0)}
-                        </span>
+                        <span className="whitespace-nowrap">Sonuçlar</span>
+                        <ChevronDown className={cn('w-3 h-3', isResultsOpen && 'rotate-180')} strokeWidth={2} />
                     </button>
-                )}
 
-                {/* Kullanıcı Bölümü */}
-                {user && (
-                    <div className="relative" ref={dropdownRef}>
-                        <button
-                            onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                            className={cn(
-                                'flex items-center gap-3 px-3 py-2 rounded-xl transition-all duration-200',
-                                'hover:bg-white/10',
-                                isDropdownOpen && 'bg-white/10',
-                                isDropdownItemActive && 'ring-2 ring-sky-500/50'
-                            )}
-                        >
-                            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center flex-shrink-0 ring-2 ring-white/20">
-                                <span className="text-white text-sm font-bold">
-                                    {user.username.charAt(0).toUpperCase()}
-                                </span>
-                            </div>
-                            <div className="text-left hidden sm:block">
-                                <p className="text-sm font-medium text-white leading-tight">
-                                    {user.username}
-                                </p>
-                                <p className="text-xs text-gray-500 leading-tight">
-                                    {user.is_admin ? 'Admin' : 'Kullanıcı'}
-                                </p>
-                            </div>
-                            <ChevronDown className={cn(
-                                'w-4 h-4 text-gray-400 transition-transform duration-200',
-                                isDropdownOpen && 'rotate-180'
-                            )} />
-                        </button>
+                    {isResultsOpen && (
+                        <div className="absolute left-0 top-[calc(100%+2px)] w-full bg-white border-2 border-t-0 border-ink">
+                            {resultsSubItems.map((sub) => (
+                                <Link
+                                    key={sub.href}
+                                    href={sub.href}
+                                    onClick={() => setIsResultsOpen(false)}
+                                    className={cn(
+                                        'block px-[18px] py-[11px] font-medium hover:bg-paper-2 border-t border-rule first:border-t-0',
+                                        focusRing
+                                    )}
+                                >
+                                    {sub.label}
+                                </Link>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </nav>
 
-                        {/* Açılır Menü */}
-                        {isDropdownOpen && (
-                            <div className="absolute right-0 top-full w-72 rounded-xl border border-white/10 backdrop-blur-xl bg-black/95 shadow-2xl shadow-black/50 overflow-hidden">
-                                {/* Kullanıcı Bilgileri */}
-                                <div className="px-4 py-4 bg-gradient-to-r from-white/5 to-white/10 border-b border-white/10">
-                                    <div className="flex items-center gap-3">
-                                        <div className="w-12 h-12 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center flex-shrink-0 ring-2 ring-white/20">
-                                            <span className="text-white text-lg font-bold">
-                                                {user.username.charAt(0).toUpperCase()}
-                                            </span>
-                                        </div>
-                                        <div className="overflow-hidden flex-1">
-                                            <p className="text-base font-semibold text-white truncate">
-                                                {user.username}
-                                            </p>
-                                            <p className="text-sm text-gray-400 truncate">
-                                                {user.email}
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Menü Öğeleri */}
-                                <div className="p-2">
-                                    {dropdownMenuItems.map((item) => {
-                                        const isActive = pathname === item.href;
-                                        const Icon = item.icon;
-
-                                        return (
-                                            <Link
-                                                key={item.href}
-                                                href={item.href}
-                                                onClick={() => setIsDropdownOpen(false)}
-                                                className={cn(
-                                                    'flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200',
-                                                    isActive
-                                                        ? 'bg-sky-500/15 text-sky-400'
-                                                        : 'text-gray-300 hover:text-white hover:bg-white/10'
-                                                )}
-                                            >
-                                                <Icon className={cn(
-                                                    'w-5 h-5 flex-shrink-0',
-                                                    isActive ? 'text-sky-400' : 'text-gray-500'
-                                                )} />
-                                                <span className="text-sm font-medium">{item.label}</span>
-                                            </Link>
-                                        );
-                                    })}
-                                </div>
-
-                                {/* Ayırıcı */}
-                                <div className="border-t border-white/10 mx-2" />
-
-                                {/* Çıkış Butonu */}
-                                <div className="p-2">
-                                    <button
-                                        onClick={() => {
-                                            setIsDropdownOpen(false);
-                                            logout();
-                                        }}
-                                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-red-400 hover:text-red-300 hover:bg-red-500/15"
-                                    >
-                                        <LogOut className="w-5 h-5 flex-shrink-0" />
-                                        <span className="text-sm font-medium">Çıkış Yap</span>
-                                    </button>
-                                </div>
-                            </div>
+            {/* Mini İlerleme Göstergesi */}
+            {showMiniIndicator && activeTask && (
+                <button
+                    type="button"
+                    onClick={showPanel}
+                    className={cn('flex items-center gap-2.5 px-[18px] font-bold border-l-2 border-ink hover:bg-ink/10', focusRing)}
+                    aria-label="Tarama panelini aç"
+                    title="Tıkla, tarama panelini aç"
+                >
+                    <span
+                        aria-hidden="true"
+                        className={cn(
+                            'w-3 h-3 rounded-full border-2 flex-shrink-0',
+                            miniFailed && 'bg-isyeri border-ink',
+                            miniCancelled && 'bg-white border-dashed border-ink',
+                            miniFinished && !miniFailed && !miniCancelled && 'bg-arsa border-ink',
+                            !miniFinished && 'bg-white border-ink'
                         )}
-                    </div>
-                )}
-            </div>
+                    />
+                    <span
+                        aria-hidden="true"
+                        className="hidden sm:block w-20 h-2.5 border-2 border-ink bg-[repeating-linear-gradient(45deg,#fff_0_4px,var(--color-rule)_4px_5px)]"
+                    >
+                        <span
+                            className="block h-full bg-ink"
+                            style={{ width: `${Math.min(100, Math.max(0, activeTask.status?.progress || 0))}%` }}
+                        />
+                    </span>
+                    <span className="hidden sm:inline">
+                        %{Math.round(activeTask.status?.progress || 0)}
+                    </span>
+                </button>
+            )}
+
+            {/* Kullanıcı Bölümü */}
+            {user && (
+                <div className="relative flex" ref={dropdownRef}>
+                    <button
+                        onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+                        className={cn(
+                            'flex items-center gap-2.5 px-4 sm:w-60 border-l-2 border-ink text-left',
+                            focusRing,
+                            isDropdownOpen ? 'bg-white' : isDropdownItemActive ? 'bg-paper-2' : 'hover:bg-ink/10'
+                        )}
+                    >
+                        <span className="w-[30px] h-[30px] bg-ink text-konut font-extrabold flex items-center justify-center flex-shrink-0">
+                            {user.username.charAt(0).toUpperCase()}
+                        </span>
+                        <span className="hidden sm:flex flex-col flex-1 min-w-0 leading-tight">
+                            <span className="text-sm font-bold truncate">{user.username}</span>
+                            <span className="text-xs text-ink-2">{user.is_admin ? 'Admin' : 'Kullanıcı'}</span>
+                        </span>
+                        <ChevronDown className={cn('w-3 h-3 flex-shrink-0', isDropdownOpen && 'rotate-180')} strokeWidth={2} />
+                    </button>
+
+                    {/* Açılır Menü */}
+                    {isDropdownOpen && (
+                        <div className="absolute right-0 top-[calc(100%+2px)] w-60 bg-white border-2 border-t-0 border-ink">
+                            {/* Kullanıcı Bilgileri */}
+                            <div className="px-4 py-3 border-b border-rule leading-snug">
+                                <p className="font-bold truncate">{user.username}</p>
+                                <p className="text-[13px] text-ink-2 truncate">{user.email}</p>
+                            </div>
+
+                            {/* Menü Öğeleri */}
+                            {dropdownMenuItems.map((item) => {
+                                const isActive = pathname === item.href;
+                                const Icon = item.icon;
+
+                                return (
+                                    <Link
+                                        key={item.href}
+                                        href={item.href}
+                                        onClick={() => setIsDropdownOpen(false)}
+                                        className={cn(
+                                            'flex items-center gap-2.5 px-4 py-[11px] font-medium hover:bg-paper-2',
+                                            focusRing,
+                                            isActive && 'bg-paper-2'
+                                        )}
+                                    >
+                                        <Icon className="w-4 h-4 flex-shrink-0" strokeWidth={2} />
+                                        {item.label}
+                                    </Link>
+                                );
+                            })}
+
+                            {/* Çıkış Butonu */}
+                            <button
+                                onClick={() => {
+                                    setIsDropdownOpen(false);
+                                    logout();
+                                }}
+                                className={cn('w-full flex items-center gap-2.5 px-4 py-[11px] border-t-2 border-ink font-bold text-danger text-left hover:bg-paper-2', focusRing)}
+                            >
+                                <LogOut className="w-4 h-4 flex-shrink-0" strokeWidth={2} />
+                                Çıkış Yap
+                            </button>
+                        </div>
+                    )}
+                </div>
+            )}
         </header>
     );
 }

@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import TurkeyMap from 'turkey-map-react';
 import { geoMercator, geoPath } from 'd3-geo';
-import { X, MapPin, Check, Trash2 } from 'lucide-react';
+import { X, ChevronLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getDistrictsIndex, getDistrictGeoJSON, type DistrictIndex } from '@/lib/api';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
@@ -15,6 +15,12 @@ const geoJsonCache: Record<string, FeatureCollection<Geometry, DistrictPropertie
 const subscribe = () => () => {};
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
+
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink';
+// Kısmi seçim taraması (sarı/beyaz -45°) ve zemindeki ince kural deseni
+const HATCH_SM = 'repeating-linear-gradient(-45deg, var(--color-konut) 0 3px, #FFFFFF 3px 5px)';
+const HATCH_LG = 'repeating-linear-gradient(-45deg, var(--color-konut) 0 5px, #FFFFFF 5px 8px)';
+const HATCH_RULE = 'repeating-linear-gradient(45deg, #FFFFFF 0 14px, #EFEFEA 14px 15px)';
 
 interface DistrictProperties {
     feature_name: string;
@@ -260,18 +266,14 @@ export function CitySelectionModal({
     const isRegionFullySelected = (region: string) => (REGIONS[region] || []).every(city => tempSelectedCities.includes(city));
     const isRegionPartiallySelected = (region: string) => (REGIONS[region] || []).some(city => tempSelectedCities.includes(city)) && !isRegionFullySelected(region);
 
+    // Kütüphane fill'i path'e inline yazar; seçim durumu data-sel ile işaretlenir, boyama JSX'teki <style> kuralında
     const cityWrapper = (cityComponent: React.ReactElement<unknown>, cityData: { name: string }) => {
         const turkishName = CITY_NAMES[cityData.name] || cityData.name;
-        const isSelected = tempSelectedCities.includes(turkishName);
+        if (!tempSelectedCities.includes(turkishName)) return cityComponent;
         const districtsSelected = (tempSelectedDistricts[turkishName] || []).length;
-        if (isSelected) {
-            const svgCityComponent = cityComponent as unknown as React.ReactElement<React.SVGProps<SVGPathElement>>;
-            const props = svgCityComponent.props;
-            return React.cloneElement(svgCityComponent, {
-                style: { ...props.style, fill: districtsSelected > 0 ? 'rgba(16, 185, 129, 0.8)' : 'rgba(16, 185, 129, 0.6)', stroke: '#10b981', strokeWidth: '2px' }
-            });
-        }
-        return cityComponent;
+        const total = districtIndex?.[turkishName]?.count;
+        const partial = districtsSelected > 0 && (total === undefined || districtsSelected < total);
+        return React.cloneElement(cityComponent as React.ReactElement<Record<string, string>>, { 'data-sel': partial ? 'partial' : 'full' });
     };
 
     // District map projection + memoized SVG paths
@@ -320,44 +322,86 @@ export function CitySelectionModal({
         <AnimatePresence>
             {isOpen && (
                 <>
-                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 cursor-pointer" />
-                    <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="fixed inset-0 z-50 flex items-center justify-center p-4">
-                        <div className="w-full max-w-6xl h-[90vh] bg-slate-900 border border-slate-700/50 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 bg-ink/60 z-50 cursor-pointer" />
+                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
+                        <div role="dialog" aria-modal="true" aria-labelledby="city-modal-title" className="pointer-events-auto w-full max-w-6xl h-[90vh] bg-white border-2 border-ink font-imar text-ink tabular-nums flex flex-col overflow-hidden">
+                            {/* Kısmi seçim deseni: <pattern> aynı dokümandaki tüm SVG'lerden url(#imar-partial) ile okunur */}
+                            <svg width="0" height="0" className="absolute" aria-hidden="true">
+                                <defs>
+                                    <pattern id="imar-partial" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+                                        <rect width="8" height="8" fill="#FFFFFF" />
+                                        <rect width="5" height="8" fill="#F2D649" />
+                                    </pattern>
+                                </defs>
+                            </svg>
 
                             {/* Header - Sabit, değişmiyor */}
-                            <div className="flex items-center justify-between p-4 border-b border-slate-700/50">
-                                <div className="flex items-center gap-3">
-                                    <MapPin className="w-6 h-6 text-sky-400" />
-                                    <h2 className="text-xl font-bold text-white">{activeProvince ? 'İlçe Seçimi' : 'Şehir Seçimi'}</h2>
-                                    <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 text-sm font-medium">
+                            <div className="flex items-stretch h-[76px] border-b-2 border-ink shrink-0">
+                                {activeProvince && (
+                                    <button
+                                        onClick={handleBackToTurkey}
+                                        disabled={isExitingDistricts}
+                                        className={cn('flex items-center gap-2 px-[22px] font-bold text-[15px] bg-white border-r-2 border-ink hover:bg-paper-2 disabled:opacity-50 disabled:cursor-not-allowed', FOCUS)}
+                                    >
+                                        {isExitingDistricts ? (
+                                            <>
+                                                <motion.span
+                                                    aria-hidden="true"
+                                                    animate={{ rotate: 360 }}
+                                                    transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+                                                >
+                                                    ◐
+                                                </motion.span>
+                                                Çıkılıyor...
+                                            </>
+                                        ) : (
+                                            <><ChevronLeft className="size-4" strokeWidth={2.4} aria-hidden="true" />Türkiye&apos;ye Dön</>
+                                        )}
+                                    </button>
+                                )}
+                                <div className="flex items-center gap-4 px-6 flex-1 min-w-0">
+                                    <h2 id="city-modal-title" className="text-[28px] font-extrabold tracking-tight">
+                                        {activeProvince ? 'İlçe Seçimi' : 'Şehir Seçimi'}
+                                        {activeProvince && <span className="font-normal text-ink-2"> · {activeProvince}</span>}
+                                    </h2>
+                                    <span className="px-2.5 bg-konut border-[1.5px] border-ink font-bold text-sm">
                                         {tempSelectedCities.length} şehir{totalDistrictsSelected > 0 && `, ${totalDistrictsSelected} ilçe`}
                                     </span>
                                 </div>
-                                <button onClick={handleCancel} className="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors">
-                                    <X className="w-5 h-5" />
+                                <button onClick={handleCancel} aria-label="Kapat" className={cn('w-[76px] flex items-center justify-center border-l-2 border-ink hover:bg-paper-2', FOCUS)}>
+                                    <X className="size-5" strokeWidth={2.4} aria-hidden="true" />
                                 </button>
                             </div>
 
                             {/* Quick Select - Only show when not in district view */}
                             {!activeProvince && (
-                                <div className="p-4 border-b border-slate-700/50">
-                                    <div className="flex flex-wrap gap-2">
-                                        <button onClick={handleSelectAll} className="px-4 py-2 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/30 hover:bg-sky-500/30 text-sm font-medium flex items-center gap-2">
-                                            <Check className="w-4 h-4" /> Tümünü Seç
-                                        </button>
-                                        <button onClick={handleClearAll} className="px-4 py-2 rounded-lg bg-red-500/20 text-red-300 border border-red-500/30 hover:bg-red-500/30 text-sm font-medium flex items-center gap-2">
-                                            <Trash2 className="w-4 h-4" /> Temizle
-                                        </button>
-                                        <div className="w-px bg-slate-700 mx-2" />
-                                        {Object.keys(REGIONS).map(region => (
-                                            <button key={region} onClick={() => handleRegionSelect(region)} className={cn(
-                                                'px-3 py-2 rounded-lg border text-sm font-medium transition-colors',
-                                                isRegionFullySelected(region) ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                                                    : isRegionPartiallySelected(region) ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
-                                                        : 'bg-slate-800 text-slate-300 border-slate-600 hover:bg-slate-700'
-                                            )}>{region}</button>
-                                        ))}
-                                    </div>
+                                <div className="flex flex-wrap items-center gap-2 px-7 py-3.5 border-b border-ink shrink-0">
+                                    <button onClick={handleSelectAll} className={cn('px-3 py-1.5 bg-ink text-white border-2 border-ink text-sm font-bold', FOCUS)}>
+                                        Tümünü Seç
+                                    </button>
+                                    <button onClick={handleClearAll} className={cn('px-3 py-1.5 bg-white text-ink border-2 border-ink text-sm font-bold hover:bg-paper-2', FOCUS)}>
+                                        Temizle
+                                    </button>
+                                    <span aria-hidden="true" className="w-0.5 h-7 bg-ink mx-2" />
+                                    {Object.keys(REGIONS).map(region => {
+                                        const full = isRegionFullySelected(region);
+                                        const partial = isRegionPartiallySelected(region);
+                                        return (
+                                            <button
+                                                key={region}
+                                                onClick={() => handleRegionSelect(region)}
+                                                aria-pressed={full ? true : partial ? 'mixed' : false}
+                                                className={cn('flex items-center gap-2 px-3 py-1.5 bg-white text-ink border-2 border-ink text-sm font-medium hover:bg-paper-2', FOCUS)}
+                                            >
+                                                <span
+                                                    aria-hidden="true"
+                                                    className={cn('size-3 border-[1.5px] border-ink', full ? 'bg-konut' : 'bg-white')}
+                                                    style={partial ? { background: HATCH_SM } : undefined}
+                                                />
+                                                {region}
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             )}
 
@@ -370,134 +414,102 @@ export function CitySelectionModal({
                                             key="turkey"
                                             initial={{ opacity: 0 }}
                                             animate={{ opacity: 1 }}
-                                            exit={{ opacity: 0, scale: 2 }}
-                                            transition={{ duration: 0.4 }}
-                                            className="absolute inset-0 flex items-center justify-center p-4"
-                                            onMouseMove={(e) => {
-                                                if (cityTooltipRef.current) {
-                                                    cityTooltipRef.current.style.transform = `translate3d(${e.clientX + 10}px, ${e.clientY + 10}px, 0)`;
-                                                    cityTooltipRef.current.style.opacity = '1';
-                                                }
-                                            }}
-                                            onMouseLeave={() => {
-                                                setHoveredCity(null);
-                                                if (cityTooltipRef.current) {
-                                                    cityTooltipRef.current.style.opacity = '0';
-                                                }
-                                            }}
+                                            exit={{ opacity: 0 }}
+                                            transition={{ duration: 0.3 }}
+                                            className="absolute inset-0 grid grid-cols-[minmax(0,1fr)_230px]"
                                         >
-                                             <div className="w-full max-w-4xl cursor-pointer">
-                                                <TurkeyMap
-                                                    hoverable
-                                                    customStyle={{ idleColor: '#334155', hoverColor: '#0ea5e9' }}
-                                                    onClick={handleCityClick}
-                                                    showTooltip={false}
-                                                    onHover={(cityData: { name: string }) => {
-                                                        const turkishName = CITY_NAMES[cityData.name] || cityData.name;
-                                                        setHoveredCity(turkishName);
-                                                    }}
-                                                    cityWrapper={cityWrapper}
-                                                />
+                                            <div
+                                                className="flex items-center justify-center p-7 border-r-2 border-ink overflow-hidden"
+                                                style={{ background: HATCH_RULE }}
+                                                onMouseMove={(e) => {
+                                                    if (cityTooltipRef.current) {
+                                                        cityTooltipRef.current.style.transform = `translate3d(${e.clientX + 10}px, ${e.clientY + 10}px, 0)`;
+                                                        cityTooltipRef.current.style.opacity = '1';
+                                                    }
+                                                }}
+                                                onMouseLeave={() => {
+                                                    setHoveredCity(null);
+                                                    if (cityTooltipRef.current) {
+                                                        cityTooltipRef.current.style.opacity = '0';
+                                                    }
+                                                }}
+                                            >
+                                                {/* Kütüphane fill'i inline yazdığı için seçili iller !important ile boyanır */}
+                                                <style>{`
+                                                    #svg-turkiye-haritasi path { stroke: var(--color-ink); stroke-width: 0.6px; vector-effect: non-scaling-stroke; }
+                                                    #svg-turkiye-haritasi g:hover > path { stroke-width: 2px; fill: var(--color-paper-2) !important; }
+                                                    #svg-turkiye-haritasi g[data-sel="full"] path { fill: var(--color-konut) !important; }
+                                                    #svg-turkiye-haritasi g[data-sel="partial"] path { fill: url(#imar-partial) !important; }
+                                                `}</style>
+                                                <div className="w-full max-w-4xl cursor-pointer">
+                                                    <TurkeyMap
+                                                        hoverable
+                                                        customStyle={{ idleColor: '#FFFFFF', hoverColor: '#FFFFFF' }}
+                                                        onClick={handleCityClick}
+                                                        showTooltip={false}
+                                                        onHover={(cityData: { name: string }) => {
+                                                            const turkishName = CITY_NAMES[cityData.name] || cityData.name;
+                                                            setHoveredCity(turkishName);
+                                                        }}
+                                                        cityWrapper={cityWrapper}
+                                                    />
+                                                </div>
+
+                                                {/* City Tooltip */}
+                                                <div
+                                                    ref={cityTooltipRef}
+                                                    className="fixed top-0 left-0 pointer-events-none z-50 px-2.5 py-1.5 bg-ink text-white transition-opacity duration-75"
+                                                    style={{ opacity: hoveredCity ? 1 : 0, willChange: 'transform' }}
+                                                >
+                                                    <div className="text-[13px] font-bold whitespace-nowrap">{hoveredCity}</div>
+                                                    {hoveredCity && districtIndex?.[hoveredCity] && (
+                                                        <div className="text-[11px] font-medium text-konut whitespace-nowrap">tıkla: ilçeleri aç</div>
+                                                    )}
+                                                </div>
                                             </div>
 
-                                            {/* City Tooltip */}
-                                            <div
-                                                ref={cityTooltipRef}
-                                                className="fixed top-0 left-0 pointer-events-none z-50 px-2 py-1 rounded bg-slate-900/95 border border-sky-500/50 shadow-lg transition-opacity duration-75"
-                                                style={{ opacity: hoveredCity ? 1 : 0, willChange: 'transform' }}
-                                            >
-                                                <span className="text-xs text-sky-300 font-semibold whitespace-nowrap">
-                                                    {hoveredCity}
-                                                </span>
-                                            </div>
+                                            <aside aria-labelledby="city-legend-title" className="p-5 flex flex-col gap-2.5 overflow-y-auto">
+                                                <h3 id="city-legend-title" className="text-sm font-bold mb-1">Lejant</h3>
+                                                <div className="flex items-center gap-2.5 text-[13px]"><span aria-hidden="true" className="w-[30px] h-[18px] shrink-0 bg-konut border-[1.5px] border-ink" />Tüm il seçili</div>
+                                                <div className="flex items-center gap-2.5 text-[13px]"><span aria-hidden="true" className="w-[30px] h-[18px] shrink-0 border-[1.5px] border-ink" style={{ background: HATCH_LG }} />Bazı ilçeler seçili</div>
+                                                <div className="flex items-center gap-2.5 text-[13px]"><span aria-hidden="true" className="w-[30px] h-[18px] shrink-0 bg-white border-[1.5px] border-ink" />Seçilmedi</div>
+                                                <div className="flex items-center gap-2.5 text-[13px]"><span aria-hidden="true" className="w-[30px] h-[18px] shrink-0 bg-paper-2 border-2 border-ink" />İmleç üzerinde</div>
+                                                <hr className="border-0 border-t border-rule my-2.5" />
+                                                <p className="text-[13px] text-ink-2">Bir ile tıklayınca ilçeleri açılır.</p>
+                                                <p className="text-[13px] text-ink-2">Hiç il seçmezsen 81 ilin tümü taranır.</p>
+                                                {tempSelectedCities.length > 0 && (
+                                                    <>
+                                                        <hr className="border-0 border-t border-rule my-2.5" />
+                                                        <h3 className="text-sm font-bold mb-1">Seçilenler</h3>
+                                                        <ul className="flex flex-wrap gap-1.5">
+                                                            {tempSelectedCities.map(city => {
+                                                                const n = tempSelectedDistricts[city]?.length || 0;
+                                                                return <li key={city} className="border border-ink px-2 py-px text-[13px]">{city}{n > 0 && ` · ${n} ilçe`}</li>;
+                                                            })}
+                                                        </ul>
+                                                    </>
+                                                )}
+                                            </aside>
                                         </motion.div>
                                     ) : (
                                         // İLÇE HARITASI
                                         <motion.div
                                             key="district"
-                                            initial={{ opacity: 0, scale: 0.5 }}
-                                            animate={{ opacity: 1, scale: 1 }}
-                                            exit={{ opacity: 0, scale: 0.5 }}
-                                            transition={{ duration: 0.4 }}
-                                            className="absolute inset-0 flex gap-4 p-4"
+                                            initial={{ opacity: 0 }}
+                                            animate={{ opacity: 1 }}
+                                            exit={{ opacity: 0 }}
+                                            transition={{ duration: 0.3 }}
+                                            className="absolute inset-0 grid grid-cols-[minmax(0,1fr)_320px]"
                                         >
-                                            {/* Geri butonu ve il adı */}
-                                            <motion.button
-                                                initial={{ opacity: 0, x: -20 }}
-                                                animate={{ opacity: 1, x: 0 }}
-                                                onClick={handleBackToTurkey}
-                                                disabled={isExitingDistricts}
-                                                className="absolute top-6 left-6 z-10 px-4 py-2 rounded-lg bg-slate-800/90 text-white flex items-center gap-2 hover:bg-slate-700 transition-colors border border-slate-600 disabled:opacity-50 disabled:cursor-not-allowed"
-                                            >
-                                                {isExitingDistricts ? (
-                                                    <>
-                                                        <motion.span
-                                                            animate={{ rotate: 360 }}
-                                                            transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-                                                        >
-                                                            ◐
-                                                        </motion.span>
-                                                        Çıkılıyor...
-                                                    </>
-                                                ) : (
-                                                    <>← Türkiye&apos;ye Dön</>
-                                                )}
-                                            </motion.button>
-
-                                            <motion.div
-                                                initial={{ opacity: 0 }}
-                                                animate={{ opacity: 1 }}
-                                                className="absolute bottom-6 left-6 z-10 px-4 py-2 rounded-lg bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30"
-                                            >
-                                                {activeProvince}
-                                            </motion.div>
-
                                             {/* Harita */}
-                                            <div className="flex-1 flex items-center justify-center">
+                                            <div className="flex items-center justify-center p-7 border-r-2 border-ink min-h-0" style={{ background: HATCH_RULE }}>
                                                 {loadingDistricts ? (
-                                                    <motion.div
-                                                        initial={{ opacity: 0, scale: 0.8 }}
-                                                        animate={{ opacity: 1, scale: 1 }}
-                                                        className="flex flex-col items-center gap-6"
-                                                    >
-                                                        {/* Animated map icon */}
-                                                        <div className="relative">
-                                                            <div className="w-24 h-24 rounded-full bg-sky-500/10 flex items-center justify-center">
-                                                                <MapPin className="w-12 h-12 text-sky-400" />
-                                                            </div>
-                                                            {/* Spinning ring */}
-                                                            <div className="absolute inset-0 rounded-full border-4 border-transparent border-t-sky-500 animate-spin" />
-                                                            {/* Pulsing ring */}
-                                                            <div className="absolute inset-0 rounded-full border-2 border-sky-500/30 animate-ping" />
-                                                        </div>
-
-                                                        {/* Province name */}
-                                                        <div className="text-center">
-                                                            <h3 className="text-xl font-bold text-white mb-2">{activeProvince}</h3>
-                                                            <p className="text-slate-400 text-sm">
-                                                                {districtIndex?.[activeProvince]?.count || '...'} ilçe yükleniyor
-                                                            </p>
-                                                        </div>
-
-                                                        {/* Progress dots */}
-                                                        <div className="flex gap-2">
-                                                            {[0, 1, 2].map((i) => (
-                                                                <motion.div
-                                                                    key={i}
-                                                                    className="w-3 h-3 rounded-full bg-sky-500"
-                                                                    animate={{
-                                                                        scale: [1, 1.5, 1],
-                                                                        opacity: [0.3, 1, 0.3],
-                                                                    }}
-                                                                    transition={{
-                                                                        duration: 1,
-                                                                        repeat: Infinity,
-                                                                        delay: i * 0.2,
-                                                                    }}
-                                                                />
-                                                            ))}
-                                                        </div>
-                                                    </motion.div>
+                                                    <div className="text-center bg-white px-4 py-3" role="status">
+                                                        <h3 className="text-xl font-extrabold mb-1">{activeProvince}</h3>
+                                                        <p className="text-ink-2 text-sm animate-pulse">
+                                                            {districtIndex?.[activeProvince]?.count || '...'} ilçe yükleniyor
+                                                        </p>
+                                                    </div>
                                                 ) : districtPaths.length > 0 && bounds ? (
                                                     <div className="relative w-full h-full flex items-center justify-center">
                                                         <svg
@@ -532,14 +544,15 @@ export function CitySelectionModal({
                                                                             initial={{ opacity: 0, scale: 0.8 }}
                                                                             animate={isExitingDistricts
                                                                                 ? { opacity: 0, scale: 0.5, y: -20 }
-                                                                                : { opacity: 1, scale: 1, y: 0, fill: isSelected ? 'rgba(16, 185, 129, 0.6)' : isHovered ? 'rgba(14, 165, 233, 0.4)' : 'rgba(51, 65, 85, 0.8)' }
+                                                                                : { opacity: 1, scale: 1, y: 0 }
                                                                             }
                                                                             transition={isExitingDistricts
                                                                                 ? { delay: exitDelay, duration: 0.2 }
                                                                                 : { delay: idx * 0.015 }
                                                                             }
-                                                                            stroke={isSelected ? '#10b981' : isHovered ? '#0ea5e9' : '#475569'}
-                                                                            strokeWidth={isSelected || isHovered ? 2 / zoomLevel : 1 / zoomLevel}
+                                                                            fill={isSelected ? 'var(--color-konut)' : '#FFFFFF'}
+                                                                            stroke="var(--color-ink)"
+                                                                            strokeWidth={(isHovered ? 3.5 : 1) / zoomLevel}
                                                                              className={isExitingDistricts ? 'cursor-not-allowed' : 'cursor-pointer'}
                                                                             onClick={() => !isExitingDistricts && handleDistrictToggle(name)}
                                                                             onMouseEnter={() => !isExitingDistricts && setHoveredDistrict(name)}
@@ -553,36 +566,39 @@ export function CitySelectionModal({
                                                         {/* Tooltip - İmleç bitişik */}
                                                         <div
                                                             ref={districtTooltipRef}
-                                                            className="absolute top-0 left-0 pointer-events-none z-50 px-2 py-1 rounded bg-slate-900/95 border border-sky-500/50 shadow-lg transition-opacity duration-75"
+                                                            className="absolute top-0 left-0 pointer-events-none z-50 px-2.5 py-1.5 bg-ink text-white transition-opacity duration-75"
                                                             style={{ opacity: hoveredDistrict ? 1 : 0, willChange: 'transform' }}
                                                         >
-                                                            <span className="text-xs text-sky-300 font-semibold whitespace-nowrap">
+                                                            <span className="text-[13px] font-bold whitespace-nowrap">
                                                                 {hoveredDistrict}
                                                             </span>
                                                         </div>
 
                                                         {/* Zoom Controls */}
-                                                        <div className="absolute top-4 right-4 flex flex-row gap-2 bg-slate-800/90 rounded-lg p-2 border border-slate-600">
+                                                        <div className="absolute top-0 right-0 flex flex-row bg-white border-2 border-ink">
                                                             <button
                                                                 onClick={handleZoomOut}
                                                                 disabled={zoomLevel <= 0.5}
-                                                                className="w-8 h-8 flex items-center justify-center rounded hover:bg-slate-700 text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                                                                className={cn('w-8 h-8 flex items-center justify-center hover:bg-paper-2 font-bold disabled:opacity-40 disabled:cursor-not-allowed', FOCUS)}
                                                                 title="Uzaklaştır"
+                                                                aria-label="Uzaklaştır"
                                                             >
                                                                 −
                                                             </button>
                                                             <button
                                                                 onClick={handleZoomReset}
-                                                                className="w-8 h-8 flex items-center justify-center rounded hover:bg-slate-700 text-white text-xs transition-colors"
+                                                                className={cn('w-8 h-8 flex items-center justify-center border-x-2 border-ink hover:bg-paper-2 text-xs font-bold', FOCUS)}
                                                                 title="Sıfırla"
+                                                                aria-label="Sıfırla"
                                                             >
                                                                 1:1
                                                             </button>
                                                             <button
                                                                 onClick={handleZoomIn}
                                                                 disabled={zoomLevel >= 3}
-                                                                className="w-8 h-8 flex items-center justify-center rounded hover:bg-slate-700 text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                                                                className={cn('w-8 h-8 flex items-center justify-center hover:bg-paper-2 font-bold disabled:opacity-40 disabled:cursor-not-allowed', FOCUS)}
                                                                 title="Yakınlaştır"
+                                                                aria-label="Yakınlaştır"
                                                             >
                                                                 +
                                                             </button>
@@ -592,40 +608,33 @@ export function CitySelectionModal({
                                             </div>
 
                                             {/* İlçe Listesi */}
-                                            <motion.div initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 }} className="w-72 bg-slate-800/50 rounded-lg p-4 flex flex-col">
-                                                <div className="flex items-center justify-between mb-3">
-                                                    <h3 className="text-sm font-semibold text-slate-300">İlçeler ({districtList.length})</h3>
-                                                    <div className="flex gap-2">
-                                                        <button onClick={handleSelectAllDistricts} className="text-xs px-2 py-1 rounded bg-sky-500/20 text-sky-300 hover:bg-sky-500/30">Tümü</button>
-                                                        <button onClick={handleDeselectAllDistricts} className="text-xs px-2 py-1 rounded bg-red-500/20 text-red-300 hover:bg-red-500/30">Temizle</button>
-                                                    </div>
+                                            <div className="flex flex-col min-h-0">
+                                                <div className="flex items-center gap-2 px-[18px] py-3.5 border-b border-ink shrink-0">
+                                                    <h3 className="flex-1 text-[15px] font-bold">İlçeler ({districtList.length})</h3>
+                                                    <button onClick={handleSelectAllDistricts} className={cn('text-[13px] font-bold px-2.5 py-1 bg-ink text-white border-2 border-ink', FOCUS)}>Tümü</button>
+                                                    <button onClick={handleDeselectAllDistricts} className={cn('text-[13px] font-bold px-2.5 py-1 bg-white text-ink border-2 border-ink hover:bg-paper-2', FOCUS)}>Temizle</button>
                                                 </div>
-                                                <div className="flex-1 overflow-y-auto space-y-1">
+                                                <div className="flex-1 overflow-y-auto py-1.5">
                                                     {districtList.map(district => (
-                                                        <label key={district} className={cn("flex items-center gap-2 p-2 rounded cursor-pointer transition-colors", currentProvinceDistricts.includes(district) ? 'bg-emerald-500/20 text-emerald-300' : 'hover:bg-slate-700/50 text-slate-300')}>
-                                                            <input type="checkbox" checked={currentProvinceDistricts.includes(district)} onChange={() => handleDistrictToggle(district)} className="rounded border-slate-600 bg-slate-700 text-emerald-500" />
+                                                        <label key={district} className={cn("flex items-center gap-3 px-[18px] py-[7px] cursor-pointer", currentProvinceDistrictSet.has(district) ? 'bg-highlight font-bold' : 'hover:bg-paper-2')}>
+                                                            <input type="checkbox" checked={currentProvinceDistrictSet.has(district)} onChange={() => handleDistrictToggle(district)} className={cn('accent-ink size-[18px] m-0', FOCUS)} />
                                                             <span className="text-sm truncate">{district}</span>
                                                         </label>
                                                     ))}
                                                 </div>
-                                                {currentProvinceDistricts.length > 0 && <div className="mt-3 pt-3 border-t border-slate-700 text-sm text-emerald-400">{currentProvinceDistricts.length} ilçe seçili</div>}
-                                            </motion.div>
+                                            </div>
                                         </motion.div>
                                     )}
                                 </AnimatePresence>
-
-                                {/* Hover tooltip */}
-                                {hoveredDistrict && activeProvince && (
-                                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="absolute bottom-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg bg-slate-800/90 text-white text-sm border border-slate-600">
-                                        {hoveredDistrict}
-                                    </motion.div>
-                                )}
                             </div>
 
                             {/* Footer */}
-                            <div className="p-4 border-t border-slate-700/50 flex justify-end gap-3">
-                                <button onClick={handleCancel} className="px-6 py-2 rounded-lg bg-slate-800 text-slate-300 border border-slate-600 hover:bg-slate-700 font-medium">İptal</button>
-                                <button onClick={handleConfirm} className="px-6 py-2 rounded-lg bg-sky-500 text-white hover:bg-sky-600 font-medium">Seçimi Onayla</button>
+                            <div className="flex items-stretch h-[72px] border-t-2 border-ink shrink-0">
+                                <p className="flex-1 flex items-center px-7 font-bold">
+                                    {activeProvince && currentProvinceDistricts.length > 0 && `${currentProvinceDistricts.length} ilçe seçili`}
+                                </p>
+                                <button onClick={handleCancel} className={cn('w-40 bg-white text-ink border-l-2 border-ink text-[17px] font-bold hover:bg-paper-2', FOCUS)}>İptal</button>
+                                <button onClick={handleConfirm} className={cn('w-60 bg-ink text-white text-[17px] font-bold hover:bg-[#33332F]', FOCUS)}>Seçimi Onayla</button>
                             </div>
                         </div>
                     </motion.div>

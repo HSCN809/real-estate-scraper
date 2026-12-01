@@ -8,6 +8,7 @@ import { X } from 'lucide-react';
 import { useScraping } from '@/contexts/ScrapingContext';
 import { clearScrapeCheckpoint, getResultsOverview, getScrapeCheckpointStatus, startScrape, type Subtype } from '@/lib/api';
 import { useCategories, useSubtypes } from '@/lib/api-hooks';
+import { colorOf } from '@/lib/categoryColor';
 import type { ListingType, Platform } from '@/types';
 
 const CitySelectionModal = dynamic(
@@ -21,17 +22,6 @@ const PLATFORMS: { id: Platform; name: string }[] = [
     { id: 'emlakjet', name: 'EmlakJet' },
     { id: 'hepsiemlak', name: 'HepsiEmlak' },
 ];
-
-// İmar planı lejantı: her kategori ailesi kendi imar rengini taşır (kat_karsiligi_arsa arsa, devren_isyeri işyeri gibi).
-const CATEGORY_COLOR: [string, string][] = [
-    ['arsa', '#6DAA4F'],
-    ['isyeri', '#D9473A'],
-    ['turistik', '#E8893A'],
-    ['devremulk', '#8E6FB5'],
-    ['konut', '#F2D649'],
-    ['gunluk', '#F2D649'],
-];
-const colorOf = (id: string) => CATEGORY_COLOR.find(([key]) => id.includes(key))?.[1] ?? '#B8B8B0';
 
 // Tazelik tarama sıklığıyla çizilir: dolu = taze, sık tarama = yaşlanıyor, seyrek = eski, boş = hiç.
 type Freshness = 'fresh' | 'aging' | 'stale' | 'never';

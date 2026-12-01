@@ -1,18 +1,14 @@
 'use client';
 
 import CountUp from '@/components/ui/CountUp';
-import { ResultsBackground } from '@/components/ui/ResultsBackground';
-import { motion } from 'motion/react';
-import {
-  Search, Database, TrendingUp, Clock, Zap,
-  Activity, BarChart3, Rocket, Eye
-} from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
 import Link from 'next/link';
 import { useState, useMemo } from 'react';
 import type { ResultsOverview } from '@/types';
 import { useAuth } from '@/contexts/AuthContext';
 import { useScraping } from '@/contexts/ScrapingContext';
 import { useResults, useResultsOverview, useStats } from '@/lib/api-hooks';
+import { colorOf } from '@/lib/categoryColor';
 import {
   formatTimeAgo,
   getIstanbulHour,
@@ -20,15 +16,14 @@ import {
   formatIstanbulDate,
 } from '@/lib/datetime';
 
-const container = {
-  hidden: { opacity: 0 },
-  show: { opacity: 1, transition: { staggerChildren: 0.1 } },
-};
+const PLATFORM_NAME: Record<string, string> = { emlakjet: 'EmlakJet', hepsiemlak: 'HepsiEmlak' };
 
-const item = {
-  hidden: { opacity: 0, y: 20 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.5 } },
-};
+const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink';
+const panelHead = 'flex items-baseline justify-between gap-3 px-5 py-3.5 border-b-2 border-ink';
+const kpiLabel = 'text-xs font-bold tracking-[0.04em] uppercase text-ink-2';
+
+// Sonuç kayıtlarında kategori etiket olarak gelir ("İşyeri"); renk tablosu ASCII id bekler.
+const categoryId = (label: string) => label.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 function getGreeting(): string {
   const hour = getIstanbulHour();
@@ -62,7 +57,7 @@ function getChartData(history: ResultsOverview['history']): ChartDay[] {
 
 export default function Dashboard() {
   const { user } = useAuth();
-  const RECENT_ROW_HEIGHT = 74;
+  const RECENT_ROW_HEIGHT = 64;
   const RECENT_VIEWPORT_HEIGHT = 320;
   const RECENT_OVERSCAN = 4;
 
@@ -73,6 +68,7 @@ export default function Dashboard() {
   const overview = useResultsOverview().data;
   const [recentScrollTop, setRecentScrollTop] = useState(0);
   const { activeTasks, startTracking, showPanel } = useScraping();
+  const reduceMotion = useReducedMotion();
 
   const chartData = useMemo(() => getChartData(overview?.history ?? []), [overview]);
   const maxChart = useMemo(() => Math.max(...chartData.map((d) => d.count), 1), [chartData]);
@@ -86,235 +82,201 @@ export default function Dashboard() {
   const visibleRecentResults = results.slice(recentStartIndex, recentEndIndex);
 
   return (
-    <div className="relative min-h-screen bg-black -mt-16 pt-16">
-      <ResultsBackground />
-
-      {/* Koyu Kaplama */}
-      <div className="fixed inset-0 z-[1] bg-gradient-to-b from-black/70 via-black/50 to-black/85 pointer-events-none" />
-
-      {/* İçerik */}
-      <div className="relative z-10 px-6 lg:px-8 py-8">
-        <div className="max-w-7xl mx-auto space-y-6">
-          {/* Hero - sayfa açılınca hemen görünür */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-            className="flex flex-col md:flex-row md:items-end md:justify-between gap-6"
-          >
-            <div>
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold leading-tight bg-gradient-to-r from-sky-400 via-teal-400 to-emerald-400 bg-clip-text text-transparent">
-                {user ? `${getGreeting()} ${user.username}` : getGreeting()}
-              </h1>
-              <p className="text-gray-400 mt-2">Veri toplama sürecinizi takip edin ve analiz edin.</p>
-            </div>
-            <div className="flex gap-3 shrink-0">
-              <Link
-                href="/scraper"
-                className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-600 hover:to-emerald-600 text-white font-semibold rounded-lg transition-all shadow-lg shadow-sky-500/25 hover:shadow-sky-500/40"
-              >
-                <Rocket className="w-4 h-4" />
-                Taramaya Başla
-              </Link>
-              <Link
-                href="/results"
-                className="flex items-center gap-2 px-5 py-2.5 bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white font-medium rounded-lg border border-white/10 hover:border-sky-500/30 transition-all"
-              >
-                <Eye className="w-4 h-4" />
-                Sonuçlar
-              </Link>
-            </div>
-          </motion.div>
-
-          {/* İstatistikler */}
-          <motion.div
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
-            variants={container}
-            initial="hidden"
-            whileInView="show"
-            viewport={{ once: true, amount: 0.2 }}
-          >
-            {[
-              { label: 'Toplam Tarama', value: stats.total_scrapes, icon: Search, borderHover: 'hover:border-sky-500/30', iconColor: 'text-sky-400' },
-              { label: 'Toplam İlan', value: stats.total_listings, icon: Database, borderHover: 'hover:border-emerald-500/30', iconColor: 'text-emerald-400' },
-              { label: 'Bu Ay', value: stats.this_month, icon: TrendingUp, borderHover: 'hover:border-sky-500/30', iconColor: 'text-sky-400' },
-            ].map((stat, i) => (
-              <motion.div key={stat.label} variants={item}>
-                <div className={`group p-5 rounded-2xl bg-black/40 backdrop-blur-xl border border-white/10 ${stat.borderHover} hover:bg-black/50 transition-all`}>
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500/20 to-emerald-500/20 flex items-center justify-center mb-3 group-hover:from-sky-500/30 group-hover:to-emerald-500/30 transition-all">
-                    <stat.icon className={`w-5 h-5 ${stat.iconColor}`} />
-                  </div>
-                  <p className="text-xs text-gray-500 mb-1">{stat.label}</p>
-                  <div className="text-2xl font-bold text-white">
-                    <CountUp to={stat.value} duration={2} separator="." delay={i * 0.15} />
-                  </div>
-                </div>
-              </motion.div>
-            ))}
-            <motion.div variants={item}>
-              <div className="group p-5 rounded-2xl bg-black/40 backdrop-blur-xl border border-white/10 hover:border-sky-500/30 hover:bg-black/50 transition-all">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500/20 to-emerald-500/20 flex items-center justify-center mb-3 group-hover:from-sky-500/30 group-hover:to-emerald-500/30 transition-all">
-                  <Clock className="w-5 h-5 text-sky-400" />
-                </div>
-                <p className="text-xs text-gray-500 mb-1">Son Tarama</p>
-                <time className="text-lg font-semibold text-white">{stats.last_scrape}</time>
-              </div>
-            </motion.div>
-          </motion.div>
-
-          {/* Grafik + Aktivite */}
-          <motion.div
-            className="grid grid-cols-1 lg:grid-cols-2 gap-4"
-            variants={container}
-            initial="hidden"
-            whileInView="show"
-            viewport={{ once: true, amount: 0.2 }}
-          >
-            {/* Grafik */}
-            <motion.div variants={item}>
-              <div className="h-full p-5 rounded-2xl bg-black/40 backdrop-blur-xl border border-white/10 hover:border-sky-500/30 transition-all">
-                <div className="flex items-center gap-3 mb-5">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500/20 to-emerald-500/20 flex items-center justify-center">
-                    <BarChart3 className="w-4 h-4 text-sky-400" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-semibold text-white">Tarama Aktivitesi</h2>
-                    <p className="text-[10px] text-gray-500">Son 7 Gün</p>
-                  </div>
-                </div>
-                <div className="flex items-end gap-2 h-40">
-                  {chartData.map((day, i) => {
-                    const heightPct = maxChart > 0 ? (day.count / maxChart) * 100 : 0;
-                    return (
-                      <div key={i} className="flex-1 flex flex-col items-center gap-1.5">
-                        <span className="text-[10px] text-gray-500 font-medium">
-                          {day.count > 0 ? day.count.toLocaleString('tr-TR') : ''}
-                        </span>
-                        <motion.div
-                          className="w-full rounded-lg bg-gradient-to-t from-sky-500 to-emerald-400 min-h-[4px]"
-                          initial={{ height: 0 }}
-                          whileInView={{ height: `${Math.max(heightPct, 3)}%` }}
-                          viewport={{ once: true }}
-                          transition={{ duration: 0.8, delay: 0.1 * i, ease: 'easeOut' }}
-                        />
-                        <span className="text-[10px] text-gray-600">{day.label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </motion.div>
-
-            {/* Son Aktiviteler */}
-            <motion.div variants={item}>
-              <div className="h-full p-5 rounded-2xl bg-black/40 backdrop-blur-xl border border-white/10 hover:border-sky-500/30 transition-all overflow-hidden">
-                <div className="flex items-center gap-3 mb-5">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500/20 to-emerald-500/20 flex items-center justify-center">
-                    <Activity className="w-4 h-4 text-sky-400" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-semibold text-white">Son Taramalar</h2>
-                    <p className="text-[10px] text-gray-500">Son yapılan işlemler</p>
-                  </div>
-                </div>
-                {results.length > 0 ? (
-                  <div
-                    className="h-[320px] overflow-y-auto pr-1"
-                    onScroll={(e) => setRecentScrollTop(e.currentTarget.scrollTop)}
-                  >
-                    <div className="relative" style={{ height: `${recentTotalHeight}px` }}>
-                      {visibleRecentResults.map((r, index) => {
-                        const rowIndex = recentStartIndex + index;
-                        const isSky = r.platform === 'emlakjet';
-
-                        return (
-                          <div
-                            key={`${r.id}-${rowIndex}`}
-                            className="absolute left-0 right-0"
-                            style={{ top: `${rowIndex * RECENT_ROW_HEIGHT}px`, height: `${RECENT_ROW_HEIGHT - 10}px` }}
-                          >
-                            <div className="h-full flex items-center gap-3 px-3 rounded-xl bg-black/30 border border-white/5 hover:border-sky-500/20 transition-all">
-                              <div className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold ${isSky ? 'bg-sky-500/20 text-sky-400' : 'bg-emerald-500/20 text-emerald-400'}`}>
-                                {isSky ? 'EmlakJet' : 'HepsiEmlak'}
-                              </div>
-                              <div className="flex-1 min-w-0 truncate">
-                                <span className="text-sm text-gray-300">{r.category || '-'}</span>
-                                {r.listing_type && <span className="text-sm text-gray-500"> · {r.listing_type}</span>}
-                              </div>
-                              <span className={`shrink-0 text-xs font-bold ${isSky ? 'text-sky-400' : 'text-emerald-400'}`}>
-                                {(r.count || 0).toLocaleString('tr-TR')}
-                              </span>
-                              <span className="shrink-0 text-[10px] text-gray-600">{formatTimeAgo(r.date_iso || r.date)}</span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center py-14 text-gray-600">
-                    <Activity className="w-10 h-10 mb-2 opacity-30" />
-                    <p className="text-sm">Henüz tarama yapılmamış</p>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </motion.div>
-
-          {/* Aktif Görevler */}
-          {activeTasks.length > 0 && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.2 }}
-              transition={{ duration: 0.5 }}
+    <div className="min-h-screen bg-white text-ink font-imar tabular-nums">
+      <div className="max-w-[1280px] mx-auto px-5 sm:px-10 pt-10 pb-14 flex flex-col gap-8">
+        <section className="flex flex-wrap items-end justify-between gap-6">
+          <div>
+            <h1 className="text-[32px] sm:text-[44px] font-extrabold leading-[1.05] tracking-[-0.02em]">
+              {user ? `${getGreeting()} ${user.username}` : getGreeting()}
+            </h1>
+            <p className="mt-2.5 text-base text-ink-2">Veri toplama sürecinizi takip edin ve analiz edin.</p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Link
+              href="/scraper"
+              className={`bg-ink text-white font-bold text-[17px] px-6 py-[13px] hover:bg-[#33332F] ${focusRing}`}
             >
-              <div className="p-5 rounded-2xl bg-black/40 backdrop-blur-xl border border-sky-500/20">
-                <div className="flex items-center gap-3 mb-4">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500/20 to-emerald-500/20 flex items-center justify-center">
-                    <Zap className="w-4 h-4 text-sky-400 animate-pulse" />
-                  </div>
-                  <h2 className="text-sm font-semibold text-white">
-                    Aktif Taramalar
-                    <span className="ml-2 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400 text-xs font-bold">
-                      {activeTasks.length}
-                    </span>
-                  </h2>
-                </div>
-                <div className="space-y-3">
-                  {activeTasks.map((task, i) => (
+              Taramaya Başla
+            </Link>
+            <Link
+              href="/results"
+              className={`border-2 border-ink font-bold text-[17px] px-[22px] py-[11px] hover:bg-paper-2 ${focusRing}`}
+            >
+              Sonuçlar
+            </Link>
+          </div>
+        </section>
+
+        {activeTasks.length > 0 && (
+          <section aria-labelledby="active-title" className="border-2 border-ink">
+            <div className="flex items-center gap-2.5 px-5 py-2.5 border-b border-ink">
+              <h2 id="active-title" className={kpiLabel}>Aktif taramalar</h2>
+              <span className="bg-ink text-white text-xs font-bold px-[7px]">{activeTasks.length}</span>
+            </div>
+            <ul className="divide-y divide-rule">
+              {activeTasks.map((task, i) => {
+                const queued = task.status === 'queued';
+                const platformName = task.platform ? PLATFORM_NAME[task.platform] ?? task.platform : '';
+                const info = [
+                  task.message || 'Tarama devam ediyor...',
+                  task.details,
+                  !queued && (task.progress > 0 ? `%${Math.round(task.progress)}` : 'Başlatılıyor...'),
+                ].filter(Boolean).join(' · ');
+
+                return (
+                  <li
+                    key={task.task_id || i}
+                    className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-5 gap-y-3.5 p-5"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`size-3.5 rounded-full border-2 border-ink ${queued ? 'bg-[#B8B8B0]' : 'bg-konut'}`}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xl font-bold">
+                        {queued ? 'Sırada' : 'Tarama sürüyor'}{platformName && `: ${platformName}`}
+                      </p>
+                      <p className="mt-0.5 text-sm text-ink-2">{info}</p>
+                    </div>
                     <button
                       type="button"
-                      key={task.task_id || i}
                       onClick={() => {
                         if (task.task_id) {
                           startTracking(task.task_id, task.platform);
                           showPanel();
                         }
                       }}
-                      className="w-full text-left p-3 rounded-xl bg-black/30 border border-white/5 hover:border-sky-500/30 transition-colors"
+                      className={`border-2 border-ink px-[18px] py-2 font-bold hover:bg-paper-2 ${focusRing}`}
                     >
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-sm text-gray-300">{task.message || 'Tarama devam ediyor...'}</span>
-                        <span className="text-xs text-sky-400 font-bold">
-                          {task.status === 'queued' ? 'Sırada' : task.progress > 0 ? `%${Math.round(task.progress)}` : 'Başlatılıyor...'}
+                      Paneli aç
+                    </button>
+                    <div className="col-span-3 h-2.5 border-2 border-ink bg-[repeating-linear-gradient(45deg,transparent_0_5px,var(--color-rule)_5px_6px)]">
+                      <div
+                        className="h-full border-r-2 border-ink bg-konut motion-safe:transition-[width] motion-safe:duration-700 motion-safe:ease-out"
+                        style={{ width: `${Math.min(Math.max(task.progress || 0, 2), 100)}%` }}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+
+        <section
+          aria-label="Özet"
+          className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-[2px] bg-ink border-2 border-ink"
+        >
+          {[
+            { label: 'Toplam Tarama', value: stats.total_scrapes },
+            { label: 'Toplam İlan', value: stats.total_listings },
+            { label: 'Bu Ay', value: stats.this_month },
+          ].map((stat, i) => (
+            <div key={stat.label} className="bg-white px-[22px] py-[18px]">
+              <p className={kpiLabel}>{stat.label}</p>
+              <div className="mt-2 text-[40px] font-extrabold leading-none tracking-[-0.02em]">
+                <CountUp to={stat.value} duration={2} separator="." delay={i * 0.15} />
+              </div>
+            </div>
+          ))}
+          <div className="bg-white px-[22px] py-[18px]">
+            <p className={kpiLabel}>Son Tarama</p>
+            <time className="mt-3.5 block text-2xl font-bold leading-[1.1]">{stats.last_scrape}</time>
+          </div>
+        </section>
+
+        <div className="flex flex-wrap gap-7">
+          <section aria-labelledby="chart-title" className="flex-[1_1_480px] min-w-0 border-2 border-ink flex flex-col">
+            <div className={panelHead}>
+              <h2 id="chart-title" className="text-base font-bold">
+                Tarama Aktivitesi <span className="font-normal text-ink-2">· son 7 gün</span>
+              </h2>
+            </div>
+            <div className="px-5 pt-6 pb-4">
+              <div className="h-60 grid grid-cols-7 gap-3.5 items-end border-b-2 border-ink">
+                {chartData.map((day, i) => {
+                  // Etiket için üstte pay bırakılır; sıfır gün çubuk çizmez.
+                  const heightPct = (day.count / maxChart) * 88;
+                  return (
+                    <div key={i} className="relative h-full">
+                      {day.count > 0 && (
+                        <>
+                          <span
+                            className="absolute inset-x-0 text-center text-xs font-medium text-ink-2"
+                            style={{ bottom: `calc(${heightPct}% + 4px)` }}
+                          >
+                            {day.count.toLocaleString('tr-TR')}
+                          </span>
+                          <motion.div
+                            className={`absolute inset-x-0 bottom-0 border-2 border-b-0 border-ink ${i === 6 ? 'bg-ink' : 'bg-konut'}`}
+                            initial={{ height: reduceMotion ? `${heightPct}%` : 0 }}
+                            whileInView={{ height: `${heightPct}%` }}
+                            viewport={{ once: true }}
+                            transition={{ duration: reduceMotion ? 0 : 0.8, delay: reduceMotion ? 0 : 0.1 * i, ease: 'easeOut' }}
+                          />
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-7 gap-3.5 pt-2 text-center text-[13px] text-ink-2">
+                {chartData.map((day, i) => (
+                  <span key={i} className={i === 6 ? 'font-bold text-ink' : ''}>{i === 6 ? 'Bugün' : day.label}</span>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <section aria-labelledby="recent-title" className="flex-[1_1_480px] min-w-0 border-2 border-ink">
+            <div className={panelHead}>
+              <h2 id="recent-title" className="text-base font-bold">Son Taramalar</h2>
+              <span className="text-[13px] text-ink-2">Son yapılan işlemler</span>
+            </div>
+            {results.length > 0 ? (
+              <div
+                className="h-[320px] overflow-y-auto"
+                onScroll={(e) => setRecentScrollTop(e.currentTarget.scrollTop)}
+              >
+                <div className="relative" style={{ height: `${recentTotalHeight}px` }}>
+                  {visibleRecentResults.map((r, index) => {
+                    const rowIndex = recentStartIndex + index;
+                    const isJet = r.platform === 'emlakjet';
+
+                    return (
+                      <div
+                        key={`${r.id}-${rowIndex}`}
+                        className="absolute left-0 right-0 grid grid-cols-[96px_minmax(0,1fr)_auto] items-center gap-3.5 px-5 border-b border-rule"
+                        style={{ top: `${rowIndex * RECENT_ROW_HEIGHT}px`, height: `${RECENT_ROW_HEIGHT}px` }}
+                      >
+                        <span className={`border-[1.5px] border-ink px-1.5 py-0.5 text-center text-xs font-bold ${isJet ? 'bg-ink text-white' : ''}`}>
+                          {isJet ? 'EmlakJet' : 'HepsiEmlak'}
+                        </span>
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            aria-hidden="true"
+                            className="size-3.5 flex-none border-[1.5px] border-ink"
+                            style={{ background: colorOf(categoryId(r.category || '')) }}
+                          />
+                          <span className="truncate">
+                            <span className="font-medium">{r.category || '-'}</span>
+                            {r.listing_type && <span className="text-ink-2"> · {r.listing_type}</span>}
+                          </span>
+                        </span>
+                        <span className="text-right leading-tight">
+                          <b className="font-bold">{(r.count || 0).toLocaleString('tr-TR')} ilan</b>
+                          <br />
+                          <span className="text-[13px] text-ink-2">{formatTimeAgo(r.date_iso || r.date)}</span>
                         </span>
                       </div>
-                      <div className="w-full h-1.5 rounded-full bg-white/5 overflow-hidden">
-                        <motion.div
-                          className="h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-500"
-                          initial={{ width: 0 }}
-                          animate={{ width: `${Math.max(task.progress || 0, 2)}%` }}
-                          transition={{ duration: 0.5 }}
-                        />
-                      </div>
-                      {task.details && <p className="text-[10px] text-gray-600 mt-1.5">{task.details}</p>}
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
-            </motion.div>
-          )}
+            ) : (
+              <p className="py-14 text-center text-sm text-ink-2">Henüz tarama yapılmamış</p>
+            )}
+          </section>
         </div>
       </div>
     </div>

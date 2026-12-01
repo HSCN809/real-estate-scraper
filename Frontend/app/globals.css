@@ -1,5 +1,24 @@
 @import 'tailwindcss';
 
+/* İmar planı dili: kategori renkleri, mürekkep ve çizgi tonları (bg-ink, border-konut, font-imar...). */
+@theme {
+  --color-ink: #1A1A1A;
+  --color-ink-2: #5A5A55;
+  --color-rule: #D6D6D0;
+  --color-paper-2: #F4F4EF;
+  --color-highlight: #FBF5D2;
+  --color-danger: #B5352A;
+  --color-konut: #F2D649;
+  --color-isyeri: #D9473A;
+  --color-arsa: #6DAA4F;
+  --color-turizm: #E8893A;
+  --color-devre: #8E6FB5;
+}
+
+@theme inline {
+  --font-imar: var(--font-chivo), system-ui, sans-serif;
+}
+
 :root {
   /* Corporate Glass Color Palette */
   --corp-bg: #0f172a;
