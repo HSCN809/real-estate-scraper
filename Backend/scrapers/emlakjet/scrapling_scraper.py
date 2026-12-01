@@ -63,6 +63,18 @@ SPIDER_SESSION_CONFIG: dict[str, dict[str, Any]] = {
 }
 
 
+def reconciliation_shortfall(expected: int, extracted: int) -> int:
+    # Üst sınır 29: tam bir sayfa (30 ilan) kaybı her zaman işaretlenir.
+    tol = max(2, min(29, round(expected * 0.01)))
+    return max(0, expected - extracted - tol)
+
+
+def should_retry_empty_page(
+    cards: int, expected: int | None, page: int, pages_to_scrape: int, retry_count: int
+) -> bool:
+    return cards == 0 and expected != 0 and page <= pages_to_scrape and retry_count < 1
+
+
 class EmlakJetScraplingScraper:
     """EmlakJet platformu icin Scrapling tabanli scraper."""
 
@@ -103,6 +115,8 @@ class EmlakJetScraplingScraper:
         self.db = None
         self.scrape_session_id = None
         self.checkpoint_store = None
+        self.incomplete_locations: list[str] = []
+        self._last_location_ok = True
         self._session_state = ScraperSessionState()
         self.all_listings: list[dict[str, Any]] = []
         self.total_scraped_count = 0
@@ -219,6 +233,7 @@ class EmlakJetScraplingScraper:
         city: str | None = None,
         district: str | None = None,
         neighborhood: str | None = None,
+        stats: dict[str, int] | None = None,
     ) -> list[dict[str, Any]]:
         try:
             return extract_listings_from_html(
@@ -229,6 +244,7 @@ class EmlakJetScraplingScraper:
                 district=district,
                 neighborhood=neighborhood,
                 scraping_method=self.scraping_method,
+                stats=stats,
             )
         except Exception as exc:
             task_log.line(f"Error extracting listings from page: {exc}", level="error")
@@ -304,8 +320,10 @@ class EmlakJetScraplingScraper:
         updated_count: int,
         unchanged_count: int,
         location_name: str,
+        dropped_count: int = 0,
     ) -> None:
-        task_log.line(f"   ✅ Sayfa {page_num}: {extracted_count} ilan cikarildi")
+        dropped = f" ({dropped_count} kart atlandı)" if dropped_count else ""
+        task_log.line(f"   ✅ Sayfa {page_num}: {extracted_count} ilan cikarildi{dropped}")
         task_log.line(
             f"   💾 Sayfa {page_num}: {new_count} yeni, {updated_count} guncellendi, {unchanged_count} degismedi"
         )
@@ -453,11 +471,31 @@ class EmlakJetScraplingScraper:
         visited_pages: set[int] = set()
         processed_pages: set[int] = set()
         collected_items: list[dict[str, Any]] = []
+        seen_links: set[str] = set()
         location_count = 0
+        pages_to_scrape = 1
         consecutive_empty_pages = 0
         cancelled_exc: TaskCancelled | None = None
         location_started_at = datetime.utcnow()
         outer = self
+
+        def _record_spider_failure(failed_url: str, error_text: str) -> None:
+            if not failed_url or failed_url in recorded_failed_urls:
+                return
+            recorded_failed_urls.add(failed_url)
+            record_failed_page(
+                url=failed_url,
+                page_number=outer._get_page_number(failed_url),
+                city=city,
+                district=district,
+                error=error_text,
+                max_pages=pages_to_scrape,
+                listing_type=outer.listing_type,
+                category=outer.category,
+                subtype_path=outer.subtype_path,
+                db=outer.db,
+                scrape_session_id=outer.scrape_session_id,
+            )
 
         self._log_location_start(location_name, location_url)
         seed_page = (
@@ -465,23 +503,27 @@ class EmlakJetScraplingScraper:
             if prefetched_first_page is not None
             else self._fetch_spider_seed_page(location_url)
         )
-        pages_to_scrape = self._resolve_page_limit(
-            self.get_total_pages(seed_page) if seed_page else None,
-            max_pages,
-        )
+        if seed_page is None:
+            _record_spider_failure(location_url, "Seed sayfası alınamadı")
+        expected = self._parse_listing_count(seed_page) if seed_page is not None else None
+        detected_pages = self.get_total_pages(seed_page) if seed_page else None
+        pages_to_scrape = self._resolve_page_limit(detected_pages, max_pages)
         self._log_location_plan(location_name, pages_to_scrape)
 
         seed_reused = False
         if seed_page is not None and not self._is_listing_limit_reached():
+            seed_stats: dict[str, int] = {}
             seed_listings = self.extract_listings_from_page(
                 seed_page,
                 page_url=location_url,
                 city=city,
                 district=district,
                 neighborhood=neighborhood,
+                stats=seed_stats,
             )
             seed_listings = self._trim_page_listings(seed_listings)
-            if seed_listings or pages_to_scrape == 1:
+            # Kartsız ama sayımı >0 olan sayfa yeniden denemek üzere spider'a bırakılır.
+            if seed_listings or (pages_to_scrape == 1 and expected == 0):
                 seed_reused = True
                 visited_pages.add(1)
                 processed_pages.add(1)
@@ -501,6 +543,9 @@ class EmlakJetScraplingScraper:
                 new_count, updated_count, unchanged_count = self._persist_listings(
                     seed_listings
                 )
+                seen_links.update(
+                    item["ilan_url"] for item in seed_listings if item.get("ilan_url")
+                )
                 location_count += len(seed_listings)
                 self._report_page_persist_result(
                     page_num=1,
@@ -509,6 +554,7 @@ class EmlakJetScraplingScraper:
                     updated_count=updated_count,
                     unchanged_count=unchanged_count,
                     location_name=location_name,
+                    dropped_count=seed_stats.get("dropped", 0),
                 )
 
         start_page = 2 if seed_reused else 1
@@ -524,24 +570,6 @@ class EmlakJetScraplingScraper:
         logging.getLogger("scrapling").setLevel(logging.ERROR)
         logging.getLogger("scrapling.spiders").setLevel(logging.ERROR)
         pending_urls = iter(target_urls)
-
-        def _record_spider_failure(failed_url: str, error_text: str) -> None:
-            if not failed_url or failed_url in recorded_failed_urls:
-                return
-            recorded_failed_urls.add(failed_url)
-            record_failed_page(
-                url=failed_url,
-                page_number=outer._get_page_number(failed_url),
-                city=city,
-                district=district,
-                error=error_text,
-                max_pages=pages_to_scrape,
-                listing_type=outer.listing_type,
-                category=outer.category,
-                subtype_path=outer.subtype_path,
-                db=outer.db,
-                scrape_session_id=outer.scrape_session_id,
-            )
 
         class EmlakjetSpider(Spider):
             name = f"emlakjet_fetcher_{outer._normalize_text(location_name).replace(' ', '-')}"
@@ -595,11 +623,13 @@ class EmlakJetScraplingScraper:
                 return Request(url, sid="default", callback=self.parse)
 
             def _pop_next_request(self) -> Request | None:
-                if (
-                    cancelled_exc is not None
-                    or consecutive_empty_pages >= 3
-                    or outer._is_listing_limit_reached()
-                ):
+                if cancelled_exc is not None or outer._is_listing_limit_reached():
+                    return None
+                if consecutive_empty_pages >= 3:
+                    for pending_url in pending_urls:
+                        _record_spider_failure(
+                            pending_url, "3 ardışık boş sayfa, taranmadı"
+                        )
                     return None
                 next_url = next(pending_urls, None)
                 return self._make_request(next_url) if next_url else None
@@ -713,13 +743,42 @@ class EmlakJetScraplingScraper:
                         progress=int((done_pages / max(1, pages_to_scrape)) * 100),
                     )
 
+                page_stats: dict[str, int] = {}
                 page_listings = outer.extract_listings_from_page(
                     response,
                     page_url=response.url,
                     city=city,
                     district=district,
                     neighborhood=neighborhood,
+                    stats=page_stats,
                 )
+                page_request = getattr(response, "request", None)
+                empty_retries = (
+                    getattr(page_request, "meta", {}).get("empty_retry", 0)
+                    if page_request is not None
+                    else 0
+                )
+                if page_request is not None and should_retry_empty_page(
+                    len(page_listings),
+                    expected,
+                    current_page,
+                    pages_to_scrape,
+                    empty_retries,
+                ):
+                    task_log.line(
+                        f"⚠️ {location_name}: Sayfa {current_page} 0 kart, tekrar deneniyor",
+                        level="warning",
+                    )
+                    retry_req = page_request.copy()
+                    retry_req.dont_filter = True
+                    retry_req.meta["empty_retry"] = empty_retries + 1
+                    switch_to_stealth(retry_req, listing_selector)
+                    yield retry_req
+                    return
+                if not page_listings and expected != 0:
+                    error_text = "0 kart (zaman aşımı?)"
+                    spider_errors.append({"url": response.url, "error": error_text})
+                    _record_spider_failure(response.url, error_text)
                 page_listings = outer._trim_page_listings(page_listings)
                 for listing in page_listings:
                     listing["page"] = current_page
@@ -737,9 +796,13 @@ class EmlakJetScraplingScraper:
                     updated_count=updated_count,
                     unchanged_count=unchanged_count,
                     location_name=location_name,
+                    dropped_count=page_stats.get("dropped", 0),
                 )
                 nonlocal location_count, consecutive_empty_pages
                 processed_pages.add(current_page)
+                seen_links.update(
+                    item["ilan_url"] for item in page_listings if item.get("ilan_url")
+                )
                 location_count += len(page_listings)
                 if outer._retain_listings:
                     collected_items.extend(page_listings)
@@ -751,6 +814,8 @@ class EmlakJetScraplingScraper:
                             f"⚠️ {location_name}: Ardışık 3 boş sayfa, lokasyon taraması erken durduruluyor.",
                             level="warning",
                         )
+                        # Kalan sayfaları başarısız olarak kaydeder (None döner).
+                        self._pop_next_request()
                         self.pause()
                         return
                 else:
@@ -795,11 +860,27 @@ class EmlakJetScraplingScraper:
             task_log.line(
                 f"✅ {location_name} tamamlandı - {location_count} ilan işlendi"
             )
+        shortfall = 0
+        capped = bool(
+            self._is_listing_limit_reached()
+            or (max_pages and max_pages > 0 and pages_to_scrape < (detected_pages or 1))
+        )
+        if expected is not None and not capped:
+            effective_expected = min(expected, self.PAGINATION_LIMIT)
+            extracted = len(seen_links)
+            task_log.line(f"🔎 {location_name}: sitede {expected}, çekilen {extracted}")
+            shortfall = reconciliation_shortfall(effective_expected, extracted)
+            if shortfall:
+                task_log.line(
+                    f"⚠️ {location_name}: {effective_expected - extracted} ilan eksik, konum tamamlanmadı",
+                    level="warning",
+                )
         self._last_location_ok = bool(
             seed_page is not None
             and not spider_errors
             and not recorded_failed_urls
             and not blocked_dropped
+            and not shortfall
             and not self._is_listing_limit_reached()
         )
         if neighborhood is None:
@@ -900,6 +981,16 @@ class EmlakJetScraplingScraper:
                 return district_names
         return None
 
+    def _finalize_location_checkpoint(
+        self, checkpoint_key: str, label: str, ok: bool
+    ) -> None:
+        if self._is_listing_limit_reached():
+            return
+        if not ok:
+            self.incomplete_locations.append(label)
+        elif self.checkpoint_store:
+            self.checkpoint_store.mark_completed(checkpoint_key)
+
     def start_scraping_api(
         self,
         cities: list[str] | None = None,
@@ -912,6 +1003,7 @@ class EmlakJetScraplingScraper:
         self.selected_districts = districts or self.selected_districts
         self._max_listings = max_listings or 0
         self.all_listings = []
+        self.incomplete_locations = []
         self.total_scraped_count = 0
         self.new_listings_count = 0
         self.duplicate_count = 0
@@ -1006,8 +1098,9 @@ class EmlakJetScraplingScraper:
                 )
                 if not should_skip:
                     scrape_stats[province_name] = {"(il seviyesi)": new_count}
-                if self.checkpoint_store and not self._is_listing_limit_reached():
-                    self.checkpoint_store.mark_completed(city_key)
+                self._finalize_location_checkpoint(
+                    city_key, province_name, self._last_location_ok
+                )
                 continue
             task_log.section(
                 f"🏙️ IL {prov_idx}/{len(provinces)}: {province_name} (Toplam Ilan: {province_count})"
@@ -1042,8 +1135,9 @@ class EmlakJetScraplingScraper:
                 )
                 if not should_skip:
                     scrape_stats[province_name] = {"(il seviyesi)": new_count}
-                if self.checkpoint_store and not self._is_listing_limit_reached():
-                    self.checkpoint_store.mark_completed(city_key)
+                self._finalize_location_checkpoint(
+                    city_key, province_name, self._last_location_ok
+                )
                 continue
 
             district_list = parse_location_options(
@@ -1068,8 +1162,9 @@ class EmlakJetScraplingScraper:
                 )
                 if not should_skip:
                     scrape_stats[province_name] = {"(il seviyesi)": new_count}
-                if self.checkpoint_store and not self._is_listing_limit_reached():
-                    self.checkpoint_store.mark_completed(city_key)
+                self._finalize_location_checkpoint(
+                    city_key, province_name, self._last_location_ok
+                )
                 self._sleep_between_locations()
                 continue
 
@@ -1084,6 +1179,7 @@ class EmlakJetScraplingScraper:
                     province_callback(f"{province_name} atlandı", progress=100)
                     continue
 
+            incomplete_before = len(self.incomplete_locations)
             for district_idx, district_item in enumerate(district_list):
                 district_name = district_item["name"]
                 if self._is_listing_limit_reached():
@@ -1136,8 +1232,11 @@ class EmlakJetScraplingScraper:
                         scrape_stats.setdefault(province_name, {})[
                             district_name
                         ] = new_count
-                    if self.checkpoint_store and not self._is_listing_limit_reached():
-                        self.checkpoint_store.mark_completed(district_key)
+                    self._finalize_location_checkpoint(
+                        district_key,
+                        f"{province_name}/{district_name}",
+                        self._last_location_ok,
+                    )
                     continue
                 if district_count == 0:
                     if self.checkpoint_store:
@@ -1162,8 +1261,11 @@ class EmlakJetScraplingScraper:
                         scrape_stats.setdefault(province_name, {})[
                             district_name
                         ] = new_count
-                    if self.checkpoint_store and not self._is_listing_limit_reached():
-                        self.checkpoint_store.mark_completed(district_key)
+                    self._finalize_location_checkpoint(
+                        district_key,
+                        f"{province_name}/{district_name}",
+                        self._last_location_ok,
+                    )
                     continue
 
                 neighborhoods = parse_location_options(
@@ -1187,8 +1289,11 @@ class EmlakJetScraplingScraper:
                         scrape_stats.setdefault(province_name, {})[
                             district_name
                         ] = new_count
-                    if self.checkpoint_store and not self._is_listing_limit_reached():
-                        self.checkpoint_store.mark_completed(district_key)
+                    self._finalize_location_checkpoint(
+                        district_key,
+                        f"{province_name}/{district_name}",
+                        self._last_location_ok,
+                    )
                     continue
 
                 district_started_at = datetime.utcnow()
@@ -1237,12 +1342,19 @@ class EmlakJetScraplingScraper:
                         seen_before=district_started_at,
                         max_pages=page_limit,
                     )
-                if self.checkpoint_store:
-                    self.checkpoint_store.mark_completed(district_key)
+                self._finalize_location_checkpoint(
+                    district_key,
+                    f"{province_name}/{district_name}",
+                    all_neighborhoods_ok,
+                )
 
             if stopped:
                 break
-            if self.checkpoint_store:
+            # Eksik konum varsa şehir tamamlanmış sayılmaz; devam modu tekrar dener.
+            if (
+                self.checkpoint_store
+                and len(self.incomplete_locations) == incomplete_before
+            ):
                 self.checkpoint_store.mark_completed(city_key)
 
         self.metrics["end_time"] = time.time()

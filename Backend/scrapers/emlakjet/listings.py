@@ -158,6 +158,7 @@ def extract_listings_from_html(
     district: str | None = None,
     neighborhood: str | None = None,
     scraping_method: str = "",
+    stats: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     tree = _to_selector(source)
     common_selectors = get_common_selectors("emlakjet")
@@ -182,6 +183,8 @@ def extract_listings_from_html(
         )
         if data:
             listings.append(data)
+        elif stats is not None:
+            stats["dropped"] = stats.get("dropped", 0) + 1
     return listings
 
 
