@@ -251,7 +251,7 @@ export function ScraperWorkbench({ initialPlatform }: { initialPlatform: Platfor
     return (
         <div className={`${chivo.className} min-h-[calc(100vh-4rem)] bg-white text-[#1A1A1A] tabular-nums selection:bg-[#F2D649] selection:text-[#1A1A1A]`}>
             <div className="grid lg:grid-cols-[440px_1fr] min-h-[calc(100vh-4rem)]">
-                <form onSubmit={handleSubmit} aria-labelledby="scrape-title" className="flex flex-col gap-[18px] px-6 py-8 lg:px-9 border-b-2 lg:border-b-0 lg:border-r-2 border-[#1A1A1A]">
+                <form onSubmit={handleSubmit} aria-labelledby="scrape-title" className="flex flex-col gap-[18px] px-6 pt-5 pb-6 lg:px-9 border-b-2 lg:border-b-0 lg:border-r-2 border-[#1A1A1A]">
                     <h1 id="scrape-title" className="text-[34px] leading-[1.05] font-extrabold tracking-[-0.02em]">Yeni tarama</h1>
 
                     <fieldset>

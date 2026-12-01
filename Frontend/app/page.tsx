@@ -82,7 +82,7 @@ export default function Dashboard() {
   const visibleRecentResults = results.slice(recentStartIndex, recentEndIndex);
 
   return (
-    <div className="min-h-screen bg-white text-ink font-imar tabular-nums">
+    <div className="min-h-[calc(100vh-4rem)] bg-white text-ink font-imar tabular-nums">
       <div className="max-w-[1280px] mx-auto px-5 sm:px-10 pt-10 pb-14 flex flex-col gap-8">
         <section className="flex flex-wrap items-end justify-between gap-6">
           <div>

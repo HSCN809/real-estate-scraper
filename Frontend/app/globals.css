@@ -269,19 +269,17 @@ a[href],
   width: 8px;
 }
 
+/* Nötr tonlar: hem beyaz imar sayfalarında hem eski koyu sayfalarda okunur */
 ::-webkit-scrollbar-track {
-  background: var(--corp-bg);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #475569;
-  /* Slate 600 */
-  border-radius: 4px;
+  background: #8A8A85;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #64748b;
-  /* Slate 500 */
+  background: var(--color-ink-2);
 }
 
 ::selection {
