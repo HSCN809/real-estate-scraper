@@ -199,7 +199,7 @@ def compute_city_analytics(
         )
     )
 
-    conditions = [Location.il.in_(matching_cities)]
+    conditions = [Location.il.in_(matching_cities), Listing.is_active.is_(True)]
     if platform and platform != "all":
         conditions.append(Listing.platform == platform)
     if kategori and kategori != "all":

@@ -427,7 +427,11 @@ def get_listing_statistics(
     db: Session = Depends(get_db),
 ):
     """Veritabanından detaylı istatistikler - describe + fiyat aralıkları"""
-    conditions = [Listing.fiyat.isnot(None), Listing.fiyat > 0]
+    conditions = [
+        Listing.is_active.is_(True),
+        Listing.fiyat.isnot(None),
+        Listing.fiyat > 0,
+    ]
 
     if platform and platform != "all":
         platform_map = {"HepsiEmlak": "hepsiemlak", "Emlakjet": "emlakjet"}

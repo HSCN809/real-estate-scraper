@@ -261,3 +261,195 @@ def test_create_failed_page_persists_record(db):
     assert row.scrape_session_id == session.id
     assert row.page_number == 99
     assert row.error_message == "HTTP 429 (engellendi)"
+
+
+def test_is_active_and_last_seen_stamping_and_reactivation(db):
+    from datetime import datetime
+
+    row = {
+        "ilan_url": "https://example.invalid/active-cycle",
+        "baslik": "Aktif İlan",
+        "fiyat": "15.000 TL",
+        "il": "İstanbul",
+        "ilce": "Kadıköy",
+    }
+    assert crud.upsert_listings(db, [row], "hepsiemlak", "konut", "kiralik") == (
+        1,
+        0,
+        0,
+    )
+    db.commit()
+    item = db.scalars(select(Listing)).one()
+    assert item.is_active is True
+    assert item.last_seen_at is not None
+
+    # Deactivate and verify unchanged re-scrape reactivates it
+    old_seen = datetime(2025, 1, 1)
+    item.is_active = False
+    item.last_seen_at = old_seen
+    db.commit()
+
+    assert crud.upsert_listings(db, [row], "hepsiemlak", "konut", "kiralik") == (
+        0,
+        0,
+        1,
+    )
+    db.commit()
+    db.refresh(item)
+    assert item.is_active is True
+    assert item.last_seen_at > old_seen
+
+
+def test_deactivate_stale_listings_scopes_location_and_subtype(db):
+    from datetime import datetime
+
+    seen_before = datetime(2026, 12, 1, 12, 0, 0)
+    old_ts = datetime(2026, 12, 1, 10, 0, 0)
+    fresh_ts = datetime(2026, 12, 1, 12, 5, 0)
+
+    loc_kadikoy = Location(il="İstanbul", ilce="Kadıköy")
+    loc_besiktas = Location(il="İstanbul", ilce="Beşiktaş")
+    loc_ankara = Location(il="Ankara", ilce="Çankaya")
+    db.add_all([loc_kadikoy, loc_besiktas, loc_ankara])
+    db.flush()
+
+    stale_target = Listing(
+        baslik="Eski Kadıköy Daire",
+        fiyat=20000,
+        platform="hepsiemlak",
+        kategori="konut",
+        ilan_tipi="kiralik",
+        alt_kategori="daire",
+        location_id=loc_kadikoy.id,
+        ilan_url="https://example.invalid/stale-kadikoy",
+        is_active=True,
+        last_seen_at=old_ts,
+    )
+    fresh_target = Listing(
+        baslik="Güncel Kadıköy Daire",
+        fiyat=22000,
+        platform="hepsiemlak",
+        kategori="konut",
+        ilan_tipi="kiralik",
+        alt_kategori="daire",
+        location_id=loc_kadikoy.id,
+        ilan_url="https://example.invalid/fresh-kadikoy",
+        is_active=True,
+        last_seen_at=fresh_ts,
+    )
+    other_subtype = Listing(
+        baslik="Eski Kadıköy Villa",
+        fiyat=50000,
+        platform="hepsiemlak",
+        kategori="konut",
+        ilan_tipi="kiralik",
+        alt_kategori="villa",
+        location_id=loc_kadikoy.id,
+        ilan_url="https://example.invalid/stale-villa",
+        is_active=True,
+        last_seen_at=old_ts,
+    )
+    other_district = Listing(
+        baslik="Eski Beşiktaş Daire",
+        fiyat=30000,
+        platform="hepsiemlak",
+        kategori="konut",
+        ilan_tipi="kiralik",
+        alt_kategori="daire",
+        location_id=loc_besiktas.id,
+        ilan_url="https://example.invalid/stale-besiktas",
+        is_active=True,
+        last_seen_at=old_ts,
+    )
+    other_city = Listing(
+        baslik="Eski Ankara Daire",
+        fiyat=18000,
+        platform="hepsiemlak",
+        kategori="konut",
+        ilan_tipi="kiralik",
+        alt_kategori="daire",
+        location_id=loc_ankara.id,
+        ilan_url="https://example.invalid/stale-ankara",
+        is_active=True,
+        last_seen_at=old_ts,
+    )
+    db.add_all(
+        [stale_target, fresh_target, other_subtype, other_district, other_city]
+    )
+    db.commit()
+
+    # ASCII 'Istanbul' / 'Kadikoy' should match Turkish 'İstanbul' / 'Kadıköy'
+    deactivated = crud.deactivate_stale_listings(
+        db,
+        platform="hepsiemlak",
+        kategori="konut",
+        ilan_tipi="kiralik",
+        alt_kategori="daire",
+        city="Istanbul",
+        district="Kadikoy",
+        seen_before=seen_before,
+    )
+    db.commit()
+    assert deactivated == 1
+
+    for obj in (stale_target, fresh_target, other_subtype, other_district, other_city):
+        db.refresh(obj)
+    assert stale_target.is_active is False
+    assert fresh_target.is_active is True
+    assert other_subtype.is_active is True
+    assert other_district.is_active is True
+    assert other_city.is_active is True
+
+
+def test_inactive_listings_excluded_from_reads_and_analytics(db):
+    from api.city_analytics import compute_city_analytics
+    from database import results
+
+    loc = Location(il="İstanbul", ilce="Kadıköy")
+    db.add(loc)
+    db.flush()
+
+    active_item = Listing(
+        baslik="Aktif İlan",
+        fiyat=20000,
+        platform="hepsiemlak",
+        kategori="konut",
+        ilan_tipi="kiralik",
+        alt_kategori="daire",
+        location_id=loc.id,
+        ilan_url="https://example.invalid/active-read",
+        is_active=True,
+    )
+    inactive_item = Listing(
+        baslik="Pasif İlan",
+        fiyat=99000,
+        platform="hepsiemlak",
+        kategori="konut",
+        ilan_tipi="kiralik",
+        alt_kategori="daire",
+        location_id=loc.id,
+        ilan_url="https://example.invalid/inactive-read",
+        is_active=False,
+    )
+    db.add_all([active_item, inactive_item])
+    db.commit()
+    results.invalidate_results_cache()
+
+    items, total = crud.get_listings(db)
+    assert total == 1
+    assert [i.id for i in items] == [active_item.id]
+
+    summary = crud.get_stats_summary(db)
+    assert summary["total_listings"] == 1
+
+    page = results.get_results_page(db, results.ResultsPageQuery())
+    assert page["total"] == 1
+    assert page["items"][0]["count"] == 1
+
+    filters_meta = results.get_results_filters(db)
+    assert filters_meta["total_listings"] == 1
+
+    analytics = compute_city_analytics(db, "İstanbul")
+    assert analytics["total_listings"] == 1
+    assert analytics["stats"]["count"] == 1
+    assert analytics["stats"]["mean"] == 20000.0

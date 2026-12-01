@@ -148,7 +148,7 @@ def _location_values_map(
 
 
 def _conditions(db: Session, filters: ResultsFilters):
-    conditions = []
+    conditions: list[Any] = [Listing.is_active.is_(True)]
     for column, value, labels in (
         (Listing.platform, filters.platform, _PLATFORM),
         (Listing.kategori, filters.category, _CATEGORY),
@@ -188,7 +188,7 @@ def _groups(conditions=(), *, include_avg_price: bool = False):
     return (
         select(*cols)
         .join_from(Listing, Location)
-        .where(*conditions)
+        .where(Listing.is_active.is_(True), *conditions)
         .group_by(*_GROUP)
     )
 

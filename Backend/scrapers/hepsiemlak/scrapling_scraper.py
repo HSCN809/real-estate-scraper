@@ -5,6 +5,7 @@ import os
 import random
 import sys
 import time
+from datetime import datetime
 from typing import Any
 
 from scrapling.fetchers import AsyncStealthySession, FetcherSession
@@ -258,6 +259,46 @@ class HepsiemlakScraplingScraper:
         self.total_new_listings += new_count
         return new_count, updated_count, unchanged_count
 
+    def _deactivate_stale_for_location(
+        self,
+        *,
+        city: str | None,
+        district: str | None,
+        seen_before: datetime,
+        max_pages: int | None,
+    ) -> None:
+        if (
+            not self.db
+            or not city
+            or (max_pages is not None and max_pages > 0)
+            or not getattr(self, "_last_location_ok", False)
+        ):
+            return
+        label = f"{city}/{district}" if district else city
+        try:
+            from database import crud
+
+            deactivated = crud.deactivate_stale_listings(
+                self.db,
+                platform="hepsiemlak",
+                kategori=self.category,
+                ilan_tipi=self.listing_type,
+                alt_kategori=self.subtype_name,
+                city=city,
+                district=district,
+                seen_before=seen_before,
+            )
+            if deactivated > 0:
+                self.db.commit()
+                task_log.line(
+                    f"🧹 {label}: {deactivated} yayından kalkmış ilan pasife alındı"
+                )
+        except Exception as exc:
+            self.db.rollback()
+            task_log.line(
+                f"⚠️ {label} eski ilan pasife alma hatası: {exc}", level="warning"
+            )
+
     def _report_page_persist_result(
         self,
         page_num: int,
@@ -389,6 +430,7 @@ class HepsiemlakScraplingScraper:
         pages_to_scrape = 1
         consecutive_empty_pages = 0
         cancelled_exc: TaskCancelled | None = None
+        location_started_at = datetime.utcnow()
         outer = self
 
         def _record_spider_failure(failed_url: str, error_text: str) -> None:
@@ -782,6 +824,12 @@ class HepsiemlakScraplingScraper:
                     level="warning",
                 )
         self._last_location_ok = not (spider_errors or recorded_failed_urls or shortfall)
+        self._deactivate_stale_for_location(
+            city=city,
+            district=district,
+            seen_before=location_started_at,
+            max_pages=max_pages,
+        )
         return method_items
 
     def _scrape_location(

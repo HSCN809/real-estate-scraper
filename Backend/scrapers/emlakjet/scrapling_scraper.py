@@ -6,6 +6,7 @@ import random
 import re
 import sys
 import time
+from datetime import datetime
 from typing import Any
 
 from scrapling.fetchers import AsyncStealthySession, FetcherSession
@@ -254,6 +255,47 @@ class EmlakJetScraplingScraper:
         self.total_new_listings += new_count
         return new_count, updated_count, unchanged_count
 
+    def _deactivate_stale_for_location(
+        self,
+        *,
+        city: str | None,
+        district: str | None,
+        seen_before: datetime,
+        max_pages: int | None,
+    ) -> None:
+        if (
+            not self.db
+            or not city
+            or (max_pages is not None and max_pages > 0)
+            or self._is_listing_limit_reached()
+            or not getattr(self, "_last_location_ok", False)
+        ):
+            return
+        label = f"{city}/{district}" if district else city
+        try:
+            from database import crud
+
+            deactivated = crud.deactivate_stale_listings(
+                self.db,
+                platform="emlakjet",
+                kategori=self.category,
+                ilan_tipi=self.listing_type,
+                alt_kategori=self.subtype_name,
+                city=city,
+                district=district,
+                seen_before=seen_before,
+            )
+            if deactivated > 0:
+                self.db.commit()
+                task_log.line(
+                    f"🧹 {label}: {deactivated} yayından kalkmış ilan pasife alındı"
+                )
+        except Exception as exc:
+            self.db.rollback()
+            task_log.line(
+                f"⚠️ {label} eski ilan pasife alma hatası: {exc}", level="warning"
+            )
+
     def _report_page_persist_result(
         self,
         page_num: int,
@@ -414,6 +456,7 @@ class EmlakJetScraplingScraper:
         location_count = 0
         consecutive_empty_pages = 0
         cancelled_exc: TaskCancelled | None = None
+        location_started_at = datetime.utcnow()
         outer = self
 
         self._log_location_start(location_name, location_url)
@@ -751,6 +794,20 @@ class EmlakJetScraplingScraper:
         else:
             task_log.line(
                 f"✅ {location_name} tamamlandı - {location_count} ilan işlendi"
+            )
+        self._last_location_ok = bool(
+            seed_page is not None
+            and not spider_errors
+            and not recorded_failed_urls
+            and not blocked_dropped
+            and not self._is_listing_limit_reached()
+        )
+        if neighborhood is None:
+            self._deactivate_stale_for_location(
+                city=city,
+                district=district,
+                seen_before=location_started_at,
+                max_pages=max_pages,
             )
         return method_items
 
@@ -1134,6 +1191,8 @@ class EmlakJetScraplingScraper:
                         self.checkpoint_store.mark_completed(district_key)
                     continue
 
+                district_started_at = datetime.utcnow()
+                all_neighborhoods_ok = True
                 for neighborhood_idx, neighborhood_item in enumerate(neighborhoods):
                     neighborhood_name = neighborhood_item["name"]
                     if self._is_listing_limit_reached():
@@ -1158,6 +1217,9 @@ class EmlakJetScraplingScraper:
                         neighborhood=neighborhood_name,
                         progress_callback=neighborhood_callback,
                     )
+                    all_neighborhoods_ok = all_neighborhoods_ok and getattr(
+                        self, "_last_location_ok", False
+                    )
                     if not should_skip and new_count > 0:
                         scrape_stats.setdefault(province_name, {})
                         scrape_stats[province_name][district_name] = (
@@ -1167,6 +1229,14 @@ class EmlakJetScraplingScraper:
 
                 if stopped:
                     break
+                if all_neighborhoods_ok:
+                    self._last_location_ok = True
+                    self._deactivate_stale_for_location(
+                        city=province_name,
+                        district=district_name,
+                        seen_before=district_started_at,
+                        max_pages=page_limit,
+                    )
                 if self.checkpoint_store:
                     self.checkpoint_store.mark_completed(district_key)
 

@@ -17,6 +17,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    true,
 )
 from sqlalchemy.orm import declarative_base, relationship
 from utils.timezone import to_iso
@@ -93,6 +94,8 @@ class Listing(Base):
 
     # Meta veriler
     scrape_session_id = Column(Integer, ForeignKey("scrape_sessions.id"), index=True)
+    is_active = Column(Boolean, nullable=False, default=True, server_default=true())
+    last_seen_at = Column(DateTime, default=datetime.utcnow)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -117,6 +120,8 @@ class Listing(Base):
         ),
         Index("idx_listings_price", "fiyat"),
         Index("idx_listings_created", "created_at"),
+        Index("idx_listings_is_active", "is_active"),
+        Index("idx_listings_last_seen", "last_seen_at"),
     )
 
     def __repr__(self):
@@ -141,6 +146,8 @@ class Listing(Base):
             "emlak_ofisi": self.emlak_ofisi,
             "resim_url": self.resim_url,
             "details": self.details,
+            "is_active": bool(self.is_active),
+            "last_seen_at": to_iso(self.last_seen_at),
             "created_at": to_iso(self.created_at),
         }
 

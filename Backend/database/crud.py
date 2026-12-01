@@ -14,7 +14,7 @@ from core.task_status import (
     SCRAPE_SESSION_STATUS_VALUES,
     normalize_scrape_session_status,
 )
-from sqlalchemy import and_, case, func, select, true, tuple_, update
+from sqlalchemy import and_, case, func, or_, select, true, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from utils.timezone import format_istanbul, latest_datetime, now_istanbul, now_utc_naive
@@ -376,6 +376,8 @@ def _new_listing(
         details=details if details else None,
         scrape_session_id=scrape_session_id,
         content_hash=content_hash,
+        is_active=True,
+        last_seen_at=datetime.utcnow(),
     )
 
 
@@ -482,7 +484,10 @@ def _update_listing(
 
     # Hash ve meta verileri güncelle
     existing.content_hash = new_content_hash
-    existing.updated_at = datetime.utcnow()
+    now = datetime.utcnow()
+    existing.updated_at = now
+    existing.last_seen_at = now
+    existing.is_active = True
     existing.scrape_session_id = scrape_session_id
 
     return "updated"
@@ -502,19 +507,30 @@ def upsert_listing(
     if url:
         existing = db.query(Listing).filter(Listing.ilan_url == url).first()
         if existing is not None:
+            was_inactive = not bool(existing.is_active)
             status = _update_listing(db, existing, data, scrape_session_id)
             if status == "updated":
                 db.flush()
-            elif (
-                scrape_session_id is not None
-                and existing.scrape_session_id != scrape_session_id
-            ):
+            else:
+                values: dict[str, Any] = {
+                    "is_active": True,
+                    "last_seen_at": datetime.utcnow(),
+                }
+                if (
+                    scrape_session_id is not None
+                    and existing.scrape_session_id != scrape_session_id
+                ):
+                    values["scrape_session_id"] = scrape_session_id
                 db.execute(
                     update(Listing)
                     .where(Listing.id == existing.id)
-                    .values(scrape_session_id=scrape_session_id)
+                    .values(**values)
                 )
-                db.expire(existing, ["scrape_session_id"])
+                db.expire(existing, list(values.keys()))
+                if was_inactive:
+                    from .results import invalidate_results_cache
+
+                    invalidate_results_cache()
             return existing, status
 
     listing, is_new = create_listing(
@@ -563,6 +579,7 @@ def upsert_listings(
 
     db.flush()
     counts: Counter[str] = Counter()
+    reactivated = False
     for start in range(0, len(listings), _LISTING_BATCH_SIZE):
         batch = listings[start : start + _LISTING_BATCH_SIZE]
         urls = [_listing_url(data) for data in batch]
@@ -592,20 +609,15 @@ def upsert_listings(
         )
 
         try:
-            unchanged_session_updates: list[Listing] = []
+            unchanged_seen: list[Listing] = []
             batch_counts: Counter[str] = Counter()
             for index, (data, url) in enumerate(zip(batch, urls)):
                 listing = existing.get(url) if url else None
                 if listing is not None:
                     status = _update_listing(db, listing, data, scrape_session_id)
                     batch_counts[status] += 1
-                    if (
-                        status == "unchanged"
-                        and scrape_session_id is not None
-                        and listing.scrape_session_id != scrape_session_id
-                        and listing.id is not None
-                    ):
-                        unchanged_session_updates.append(listing)
+                    if status == "unchanged" and listing.id is not None:
+                        unchanged_seen.append(listing)
                     continue
 
                 key = keys_by_index[index]
@@ -629,16 +641,25 @@ def upsert_listings(
                 batch_counts["created"] += 1
 
             db.flush()
-            if unchanged_session_updates:
-                # Tek toplu UPDATE ile scrape_session_id guncelle (updated_at bozulmaz)
-                target_ids = list({item.id for item in unchanged_session_updates})
+            if unchanged_seen:
+                # Tek toplu UPDATE ile is_active, last_seen_at ve gerekiyorsa scrape_session_id guncelle (updated_at bozulmaz)
+                if any(not bool(item.is_active) for item in unchanged_seen):
+                    reactivated = True
+                target_ids = list({item.id for item in unchanged_seen})
+                values: dict[str, Any] = {
+                    "is_active": True,
+                    "last_seen_at": datetime.utcnow(),
+                }
+                if scrape_session_id is not None:
+                    values["scrape_session_id"] = scrape_session_id
                 db.execute(
                     update(Listing)
                     .where(Listing.id.in_(target_ids))
-                    .values(scrape_session_id=scrape_session_id)
+                    .values(**values)
                 )
-                for item in unchanged_session_updates:
-                    db.expire(item, ["scrape_session_id"])
+                expire_keys = list(values.keys())
+                for item in unchanged_seen:
+                    db.expire(item, expire_keys)
             counts += batch_counts
         except IntegrityError as exc:
             logger.warning(
@@ -667,12 +688,72 @@ def upsert_listings(
                         row_exc,
                     )
 
-    if counts["created"] or counts["updated"]:
+    if counts["created"] or counts["updated"] or reactivated:
         from .results import invalidate_results_cache
 
         invalidate_results_cache()
 
     return counts["created"], counts["updated"], counts["unchanged"]
+
+
+def deactivate_stale_listings(
+    db: Session,
+    *,
+    platform: str,
+    kategori: str,
+    ilan_tipi: str,
+    seen_before: datetime,
+    city: str,
+    district: str | None = None,
+    alt_kategori: str | None = None,
+) -> int:
+    """Tamamlanan lokasyonda bu taramada görülmeyen eski ilanları pasife çek."""
+    city_normalized = _normalize_turkish(city.strip())
+    matching_cities = [
+        loc_il
+        for loc_il in db.scalars(select(Location.il).distinct())
+        if loc_il and _normalize_turkish(loc_il) == city_normalized
+    ]
+    if not matching_cities:
+        return 0
+
+    loc_filters: list[Any] = [Location.il.in_(matching_cities)]
+    if district is not None:
+        district_normalized = _normalize_turkish(district.strip())
+        matching_districts = [
+            loc_ilce
+            for loc_ilce in db.scalars(
+                select(Location.ilce)
+                .where(Location.il.in_(matching_cities), Location.ilce.isnot(None))
+                .distinct()
+            )
+            if loc_ilce and _normalize_turkish(loc_ilce) == district_normalized
+        ]
+        if not matching_districts:
+            return 0
+        loc_filters.append(Location.ilce.in_(matching_districts))
+
+    loc_subquery = select(Location.id).where(*loc_filters)
+    conditions: list[Any] = [
+        Listing.is_active.is_(True),
+        Listing.platform == platform,
+        Listing.kategori == kategori,
+        Listing.ilan_tipi == ilan_tipi,
+        Listing.location_id.in_(loc_subquery),
+        or_(Listing.last_seen_at.is_(None), Listing.last_seen_at < seen_before),
+    ]
+    if alt_kategori is not None:
+        conditions.append(Listing.alt_kategori == alt_kategori)
+
+    result = db.execute(
+        update(Listing).where(*conditions).values(is_active=False)
+    )
+    count = int(getattr(result, "rowcount", 0) or 0)
+    if count > 0:
+        from .results import invalidate_results_cache
+
+        invalidate_results_cache()
+    return count
 
 
 def get_listings(
@@ -688,9 +769,12 @@ def get_listings(
     page: int = 1,
     limit: int = 50,
     include_total: bool = True,
+    active_only: bool = True,
 ) -> tuple[list[Listing], int]:
     """Filtreleme ve sayfalama ile ilanları getir"""
     query = db.query(Listing)
+    if active_only:
+        query = query.filter(Listing.is_active.is_(True))
 
     # Filtreleri uygula
     if platform and platform != "all":
@@ -731,9 +815,12 @@ def get_listing_by_id(db: Session, listing_id: int) -> Listing | None:
     return db.query(Listing).filter(Listing.id == listing_id).first()
 
 
-def get_listings_count(db: Session) -> int:
+def get_listings_count(db: Session, active_only: bool = True) -> int:
     """Toplam ilan sayısını getir"""
-    return db.query(Listing).count()
+    query = db.query(Listing)
+    if active_only:
+        query = query.filter(Listing.is_active.is_(True))
+    return query.count()
 
 
 # ============== Tarama Oturumu CRUD ==============
@@ -1110,7 +1197,7 @@ def get_city_analytics(
         )
     )
 
-    conditions = [Location.il.in_(matching_cities)]
+    conditions = [Location.il.in_(matching_cities), Listing.is_active.is_(True)]
     if platform and platform != "all":
         conditions.append(Listing.platform == platform)
     if kategori and kategori != "all":
@@ -1182,7 +1269,10 @@ def get_stats_summary(db: Session) -> dict[str, Any]:
     week_ago = now - timedelta(days=7)
     month_ago = now - timedelta(days=30)
 
-    total_listings = db.scalar(select(func.count(Listing.id))) or 0
+    total_listings = (
+        db.scalar(select(func.count(Listing.id)).where(Listing.is_active.is_(True)))
+        or 0
+    )
     total_sessions, this_week, this_month = db.execute(
         select(
             func.count(ScrapeSession.id),
