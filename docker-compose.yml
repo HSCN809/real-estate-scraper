@@ -150,7 +150,7 @@ services:
 
   # Flower - Celery Monitoring UI
   real-estate-flower:
-    image: mher/flower:2.2.0@sha256:c74195a78297f1634fbd7fb6497cf329e39614a262371a058d5d5b13656ca40e
+    image: mher/flower:2.2.0@sha256:1424cf19a9183b505123411b3ecccf74c0a625d15b216f568f4d111b2817c349
     container_name: real-estate-flower
     ports:
       - "127.0.0.1:5555:5555"
